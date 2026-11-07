@@ -4,20 +4,24 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
-import com.fbcti.sanbot.bridge.util.JsonUtils;
 import com.google.gson.JsonElement;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * Represents a protocol-neutral bridge request.
  *
- * Depending on the protocol on which the request was received this the instance of this class is
- * created by either the HttpTransport or WebSockerTransport class upon receiving a message. The
- * request object is immutable - all members are declared @c final.
+ * Instances are created from messages received by a transport and passed to the service for
+ * handling. The request object is immutable - all members are declared @c final.
  *
- * @version     1.0.001
- * @date        18 Jun 2026
+ * @version     1.0.006
+ * @date        21 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - CHANGE: preserve request data exactly as supplied by the transport (1.0.006)
+ * - NEW: added size() method to return payload size
  */
 public final class BridgeRequest
 {
@@ -46,10 +50,11 @@ public final class BridgeRequest
     /**
      * Constructs a new BridgeRequest instance.
      *
-     * The request parameters are copied to member variables. The JSON payload is normalized to
-     * ensure key names are all in lower case and do not have leading and trailing whitespace. The
-     * constructor is declared @c private, instances of this class must be created using the static
-     * factory method.
+     * The request parameters are copied to member variables. The payload represents the request's
+     * @c data field and is copied without normalizing or otherwise changing its contents. Protocol
+     * envelope fields such as type, module and action are normalized by the transport before the
+     * request is created. The constructor is declared @c private; instances of this class must be
+     * created using the static factory method.
      *
      * @param   protocol        protocol on which request was received
      * @param   id              request id
@@ -66,7 +71,7 @@ public final class BridgeRequest
         this.type = type;
         this.module = module;
         this.action = action;
-        this.payload = JsonUtils.normalizeKeys(payload);
+        this.payload = (payload == null) ? null : payload.deepCopy();
     }
 
     /**
@@ -100,6 +105,16 @@ public final class BridgeRequest
     /***********************************************************************************************
      * PUBLIC METHODS
      **********************************************************************************************/
+
+    /**
+     * Returns the size of the message payload.
+     *
+     * @return  size of message payload
+     */
+    public int size()
+    {
+        return (payload == null) ? 0 : payload.toString().getBytes(StandardCharsets.UTF_8).length;
+    }
 
     /**
      * Returns a string containing the @c type, @c module and @c action properties.

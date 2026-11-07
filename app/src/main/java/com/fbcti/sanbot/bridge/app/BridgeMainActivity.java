@@ -79,10 +79,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * robot a special emulator release of the application can be build that does not call any method
  * implemented by the Sanbot SDK.
  *
- * @version     1.0.001
- * @date        5 sep 2026
+ * @version     1.0.006
+ * @date        24 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - NEW: version number added to title bar
  */
 public class BridgeMainActivity extends BindBaseActivity
 {
@@ -217,7 +220,8 @@ public class BridgeMainActivity extends BindBaseActivity
         activeActivityReference = new WeakReference<>(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.bridge_activity);
-        setTitle(R.string.title_bridge);
+        setTitle(getString(R.string.title_bridge_version,
+            getString(R.string.title_bridge), BuildConfig.VERSION_NAME));
 
         // Set member variables corresponding to user interface controls.
         statusTextView = findViewById(R.id.bridge_status_text);

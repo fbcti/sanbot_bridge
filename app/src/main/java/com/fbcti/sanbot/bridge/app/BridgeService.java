@@ -12,10 +12,10 @@ import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.support.annotation.NonNull;
+import android.support.annotation.Nullable;
 import android.text.TextUtils;
 import android.util.Log;
 
@@ -48,6 +48,7 @@ import com.fbcti.sanbot.bridge.robot.unit.SanbotZigbeeUnit;
 import com.fbcti.sanbot.bridge.transport.BridgeEvent;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
 import com.fbcti.sanbot.bridge.transport.BridgeRequest;
+import com.fbcti.sanbot.bridge.transport.BridgeResponse;
 import com.fbcti.sanbot.bridge.transport.BridgeTransport;
 import com.fbcti.sanbot.bridge.transport.HttpServer;
 import com.fbcti.sanbot.bridge.transport.JsonResponse;
@@ -55,7 +56,6 @@ import com.fbcti.sanbot.bridge.transport.MediaResponse;
 import com.fbcti.sanbot.bridge.transport.RestTransport;
 import com.fbcti.sanbot.bridge.transport.WebSocketTransport;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
-import com.fbcti.sanbot.bridge.util.FileUtils;
 import com.fbcti.sanbot.bridge.util.JsonUtils;
 import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
@@ -73,7 +73,6 @@ import com.sanbot.opensdk.function.unit.ZigbeeManager;
 import com.sanbot.opensdk.function.unit.interfaces.IDarlingListener;
 import com.sanbot.opensdk.setting.Setting;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -99,12 +98,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the bridge application, creates and initialized the HTTP server, keeps the main activity window
  * visible, and owns the traffic log.
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.0.006
+ * @date        21 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - NEW: Replaced @e script functionality by generic @e external module functionality (1.0.006)
  * - CHANGE: Zigbee functionality moved to SanbotZigbeeUnit (1.0.003)
  */
 public class BridgeService extends BindBaseService
@@ -144,11 +144,11 @@ public class BridgeService extends BindBaseService
     /** Delay before starting a new service instance after a restart request. */
     private static final long SERVICE_RESTART_DELAY_MS = 250L;
 
-    /** External storage directory containing script files. */
-    private static final String SCRIPT_DIRECTORY = FileUtils.BRIDGE_DATA_DIRECTORY + "/scripts";
+    /** Maximum time to wait for a response to an outbound request. */
+    private static final long OUTBOUND_REQUEST_TIMEOUT_MS = 10000L;
 
-    /** Script file extension, */
-    private static final String SCRIPT_EXTENSION = "scr";
+    /** Maximum UTF-8 size of an outbound request payload. */
+    private static final int MAX_OUTBOUND_REQUEST_PAYLOAD_BYTES = 1024 * 1024;
 
     /** Thread-save singleton instance of this class. */
     private static volatile BridgeService instance;
@@ -173,9 +173,6 @@ public class BridgeService extends BindBaseService
 
     /** Bridge protocol message router. */
     private final BridgeRequestHandler bridgeRequestHandler = new BridgeRequestHandler(this);
-
-    /** Bridge script runner. */
-    private BridgeScriptRunner scriptRunner = null;
 
     /** Sanbot system manager. */
     private SystemManager systemManager;
@@ -262,9 +259,6 @@ public class BridgeService extends BindBaseService
 
     /** Executor for callback methods invoked by AndroidSystemUnit instance.  */
     private final AndroidSystemUnit.ScreenHost androidScreenHost = new AndroidScreenHost();
-
-    /** Executor for callback methods invoked by BridgeScriptRunner instance.  */
-    private final BridgeScriptRunner.RequestHost scriptRequestHost = new ScriptRequestHost();
 
     /** Executor for callback methods requesting an event to be published. */
     private final BridgeEventHost bridgeEventHost = new EventHost();
@@ -361,9 +355,6 @@ public class BridgeService extends BindBaseService
     @Override
     public void onDestroy()
     {
-        // Stop the script runner if currently active.
-        stopScript();
-
         // Set service state.
         BridgeLog.info(TAG, "Stopping bridge background service");
         instance = null;
@@ -546,6 +537,20 @@ public class BridgeService extends BindBaseService
         String configJson = config.get();
         if (configJson != null) return DataResult.success(configJson);
         else return DataResult.notavailable("configuration file");
+    }
+
+    /**
+     * Returns information on external modules.
+     *
+     * @return  DataResult instance containing external modules information
+     *
+     * The @c result property in the operation result object contains the collected information.
+     * 
+     * @todo    23/10/2026 - Implement functionality. 
+     */
+    synchronized DataResult getModuleData()
+    {
+        return DataResult.execution(true, null);
     }
 
     /**
@@ -738,108 +743,6 @@ public class BridgeService extends BindBaseService
     }
 
     /**
-     * Writes the contents of the script to a local file.
-     *
-     * @param   name            name of script file to execute
-     * @param   content         string containing script contents
-     *
-     * The script name is assumed to have already been validated.
-     *
-     * @return  DataResult instance containing operation result
-     */
-    synchronized DataResult writeScript(@NonNull String name, @NonNull String content)
-    {
-        try
-        {
-            // Create file name from script name,
-            String filename = name + "." + SCRIPT_EXTENSION;
-
-            // Create the bridge script directory if necessary.
-            File scriptDirectory = new File(Environment.getExternalStorageDirectory(), SCRIPT_DIRECTORY);
-            FileUtils.ensureDirectory(scriptDirectory);
-
-            // Resolve and validate the requested path before writing the script data.
-            File scriptFile = FileUtils.resolveChildFile(scriptDirectory, filename);
-
-            // Write contents to file.
-            FileUtils.writeTextFile(scriptFile, content);
-            BridgeLog.debug(TAG, "Script saved to " + scriptFile.getPath());
-            return DataResult.success();
-        }
-        catch (Exception e)
-        {
-            BridgeLog.warning(TAG, "Failed to save script", e);
-            return DataResult.failure("script_save_failed", e.getMessage());
-        }
-    }
-
-    /**
-     * Rettuns the list of available scripts.
-     *
-     * The list of files with a name containing the script file extension in the script directory is
-     * retrieved. The script name is just the file name without the extension.
-     *
-     * @return  DataResult instance containing list of scripts
-     */
-    synchronized DataResult getScriptList()
-    {
-        List<String> scripts = new ArrayList<>();
-        List<String> filenames = FileUtils.listFileNames(SCRIPT_DIRECTORY, SCRIPT_EXTENSION);
-        if (filenames != null)
-        {
-            for (String filename : filenames) scripts.add(FileUtils.removeFileExtension(filename));
-        }
-        return DataResult.success(MapUtils.createMap("scripts", scripts));
-    }
-
-    /**
-     * Starts execution of a script.
-     *
-     * A new BridgeScriptRunner instance is created and requested to start the script.
-     *
-     * @param   name            name of script file to execute
-     *
-     * The script name is assumed to have already been validated.
-     *
-     * @return  DataResult instance containing operation result
-     */
-    synchronized DataResult startScript(@NonNull String name)
-    {
-        if ((scriptRunner != null) && (scriptRunner.isAlive()))
-            return DataResult.failure("script_running", "A script is already running");
-        try
-        {
-            // Resolve and validate the script file.
-            File scriptDirectory = new File(Environment.getExternalStorageDirectory(), SCRIPT_DIRECTORY);
-            File scriptFile = FileUtils.resolveChildFile(scriptDirectory, name + "." + SCRIPT_EXTENSION);
-            if ((scriptFile.isFile() == false) || (scriptFile.canRead() == false))
-                return DataResult.failure("script_failed", "Cannot read script file " + name);
-
-            scriptRunner = new BridgeScriptRunner(scriptFile, scriptRequestHost);
-            scriptRunner.start();
-            return DataResult.success("script_started", null);
-        }
-        catch (Exception e)
-        {
-            return DataResult.failure("script_failed", "Failed to start script " + e);
-        }
-
-    }
-
-    /**
-     * Stops execution of a running script.
-     *
-     * @return  DataResult instance containing operation result
-     */
-    synchronized DataResult stopScript()
-    {
-        // Joining here can deadlock with a runner waiting for service/request locks.
-        // Retain the reference until it exits to prevent overlapping scripts.
-        if (scriptRunner != null) scriptRunner.kill();
-        return DataResult.success("script_stopped", null);
-    }
-
-    /**
      * Resets the robot.
      *
      * All motion is stopped and the head and arms are reset to the default positions, all
@@ -918,6 +821,7 @@ public class BridgeService extends BindBaseService
             "GET /v1/info/bridge/openapi",
             "GET /v1/info/bridge/status",
             "GET /v1/info/bridge/status?unit=system.camera",
+            "GET /v1/info/bridge/modules",
             "GET /v1/info/sensor/status",
             "GET /v1/info/sensor/orientation",
             "GET /v1/info/sensor/infrared",
@@ -960,9 +864,6 @@ public class BridgeService extends BindBaseService
             "POST /v1/command/speech/config {\"language\":\"nl-NL\",\"speed\":100,\"pitch\":100}",
             "POST /v1/command/speech/say {\"text\":\"Hello from selected TTS engine\",\"language\":\"en-US\"}",
             "POST /v1/command/speech/stop {}",
-            "POST /v1/command/script/upload {\"filename\":\"script.txt\"}",
-            "POST /v1/command/script/sart {}",
-            "POST /v1/command/script/stop {}",
             "GET /v1/media/camera/image",
             "GET /v1/media/camera/snapshot",
             "GET /v1/media/camera/snapshot?camera=head",
@@ -1957,7 +1858,9 @@ public class BridgeService extends BindBaseService
     /**
      * Dispatches bridge @e info, @e query and @e command requests.
      *
-     * The BridgeRequestHandler method matching the request type is called.
+     * Requests for modules registered by external WebSocket clients are forwarded without
+     * acquiring the local request lock. Other requests are serialized and passed to the
+     * BridgeRequestHandler method matching the request type.
      *
      * @param   request         bridge request to handle
      *
@@ -1965,12 +1868,13 @@ public class BridgeService extends BindBaseService
      */
     private JsonResponse routeBridgeRequest(BridgeRequest request)
     {
-        synchronized (requestLock)
-        {
-            if (request == null)
-                return JsonResponse.error(null, JsonResponse.CODE_BAD_REQUEST, "no request data");
+        if (request == null) return JsonResponse.error(null, JsonResponse.CODE_BAD_REQUEST, "no request data");
 
-            try
+        try
+        {
+            if (webSocketTransport.isExternalModule(request.module)) return routeOutboundRequest(request);
+
+            synchronized (requestLock)
             {
                 if (BridgeProtocol.TYPE_INFO.equals(request.type))
                     return bridgeRequestHandler.handleInfoRequest(request);
@@ -1980,11 +1884,34 @@ public class BridgeService extends BindBaseService
                     return bridgeRequestHandler.handleCommandRequest(request);
                 return JsonResponse.notFound(request, "unknown request " + request.toString());
             }
-            catch (RuntimeException e)
-            {
-                return JsonResponse.internalError(request, e.getClass().getSimpleName());
-            }
         }
+        catch (RuntimeException e)
+        {
+            return JsonResponse.internalError(request, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Forwards a request to the WebSocket client.
+     *
+     * The request is blocked if the payload size exceeds the maximum value.
+     *
+     * @param   request         request to forward to Websocket client
+     *
+     * @return  JsonResponse instance containing operation result
+     */
+    @NonNull
+    private JsonResponse routeOutboundRequest(@NonNull BridgeRequest request)
+    {
+        // Check if payload size does not exceed maximum size.
+        if (request.size() > MAX_OUTBOUND_REQUEST_PAYLOAD_BYTES)
+            return JsonResponse.error(request, BridgeResponse.CODE_PAYLOAD_TOO_LARGE, "payload_too_large");
+
+        // Forward request.
+        JsonResponse response = webSocketTransport.sendOutboundRequest(
+            request.type, request.module, request.action, request.payload,
+            OUTBOUND_REQUEST_TIMEOUT_MS);
+        return JsonResponse.create(request, response.code, response.message, response.data);
     }
 
     /**
@@ -2103,6 +2030,7 @@ public class BridgeService extends BindBaseService
      *
      * @return string specifying IP address, or @c null on failure
      */
+    @Nullable
     private String getWifiIpAddress()
     {
         try
@@ -2335,33 +2263,6 @@ public class BridgeService extends BindBaseService
             BridgeMainActivity activity = getMainActivity();
             if (activity == null) return DataResult.notavailable("main_activity");
             return activity.hideScreenImage();
-        }
-    }
-
-    /**
-     * Implements callback methods invoked by BridgeScriptRunner instance.
-     *
-     * This class implement a method called by the BridgeScriptRunner to execute a bridge request.
-     */
-    private final class ScriptRequestHost implements BridgeScriptRunner.RequestHost
-    {
-        /**
-         * Executes the bridge request.
-         *
-         * If the bridge runner script thread is active routeBridgeRequest() is called to execute
-         * the request.
-         *
-         * @param   request     bridge request to be executed
-         *
-         * @return  JsonResponse instance containing operation result
-         */
-        public JsonResponse execute(BridgeRequest request)
-        {
-            synchronized (requestLock)
-            {
-                if (Thread.currentThread().isInterrupted() == false) return routeBridgeRequest(request);
-                else return JsonResponse.error(request, JsonResponse.CODE_BAD_REQUEST, "Script stopped");
-            }
         }
     }
 

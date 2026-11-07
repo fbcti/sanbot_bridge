@@ -37,7 +37,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * This class extends the abstract BridgeTtsUnit class to provide access text-to-speech features
  * through the native Android @c TextToSpeech API.
  *
- * @version     1.0.001
+ * Text-to-speech commands are queued, so each command is executed only when finished speaking the
+ * text requested by a previous command. If a @c flush request parameter with value @c true is added
+ * to the request the command is executed immediately, interrupting the current text.
+ *
+ * @version     1.0.004
  * @date        9 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI

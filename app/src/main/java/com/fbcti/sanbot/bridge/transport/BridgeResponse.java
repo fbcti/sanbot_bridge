@@ -7,10 +7,13 @@ package com.fbcti.sanbot.bridge.transport;
 /**
  * Abstract base class for bridge responses that share request envelope and HTTP-like status data.
  *
- * @version     1.0.001
- * @date        18 Jun 2026
+ * @version     1.0.006
+ * @date        20 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - NEW: added additional response 409 and 413 (1.1.006)
  */
 public abstract class BridgeResponse
 {
@@ -34,6 +37,12 @@ public abstract class BridgeResponse
 
     /** HTTP-like status code for invalid command data. */
     public static final int CODE_NOT_ACCEPTABLE = 406;
+
+    /** HTTP-like status code for an unavailable exclusive resource. */
+    public static final int CODE_CONFLICT = 409;
+
+    /** HTTP-like status code for a request payload that exceeds the accepted size. */
+    public static final int CODE_PAYLOAD_TOO_LARGE = 413;
 
     /** HTTP-like status code for internal bridge or SDK failures. */
     public static final int CODE_INTERNAL_SERVER_ERROR = 500;

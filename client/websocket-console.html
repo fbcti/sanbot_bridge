@@ -596,7 +596,7 @@
                 <code>{"id":"req-1","type":"command","module":"speech","action":"say","data":{"text":"Hello"}}</code>
                 for commands, and
                 <code>{"id":"req-2","type":"info","module":"bridge","action":"status","data":{}}</code>
-                for read-only info requests. Responses use
+                for read-access info requests. Responses use
                 <code>{"type":"response","id":"req-1","code":0,"message":"OK","data":{...}}</code>
                 and pushed events use
                 <code>{"type":"event","id":"evt-1","module":"head","event":"pressed",...}</code>
@@ -622,6 +622,18 @@
                     <div>
                         <label for="apiKey">API Key</label>
                         <input id="apiKey" value="sanbot-bridge">
+                    </div>
+                    <div>
+                        <label for="authorizationLevel">Authorization Level</label>
+                        <select id="authorizationLevel">
+                            <option value="full" selected>Full</option>
+                            <option value="module">Module</option>
+                            <option value="read">Read</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="authorizationUses">Uses Module</label>
+                        <input id="authorizationUses" placeholder="Required for module access">
                     </div>
                 </div>
                 <div class="button-row" style="margin-top: 16px;">
@@ -666,7 +678,7 @@
                                 <option value="speech-features">info:speech:features</option>
                                 <option value="speech-status">info:speech:status</option>
                                 <option value="battery-status">info:battery:status</option>
-                                <option value="script-list">info:script:list</option>
+                                <option value="flow-list">info:flow:list</option>
                                 <option value="sensor-read">query:led:whitelight</option>
                                 <option value="robot-move">command:robot:move</option>
                                 <option value="robot-walk">command:robot:walk</option>
@@ -713,9 +725,10 @@
                                 <option value="speech-stop">command:speech:stop</option>
                                 <option value="battery-config">command:battery:config</option>
                                 <option value="battery-charge">command:battery:charge</option>
-                                <option value="script-upload">command:script:upload</option>
-                                <option value="base-led">command:script:start</option>
-                                <option value="script-stop">command:script:stop</option>
+                                <option value="flow-push">command:flow:push</option>
+                                <option value="flow-pull">command:flow:pull</option>
+                                <option value="flow-start">command:flow:start</option>
+                                <option value="flow-stop">command:flow:stop</option>
                             </select>
                         </div>
                         <div class="field-span-2">
@@ -893,14 +906,15 @@
                 </div>
                 <div class="card-body">
                     <ul class="insight-list">
-                        <li>The first privileged message should be <code>{"type":"command","module":"bridge","action":"authorize","data":{"key":"..."}}</code>.</li>
-                        <li>The first authorized active socket receives <code>read_write</code>; later authorized sockets are read-only until promoted.</li>
+                        <li>The first privileged message should be <code>{"type":"command","module":"bridge","action":"authorize","data":{"key":"...","client":"websocket-console","level":"full"}}</code>.</li>
+                        <li>Authorization levels are <code>full</code>, <code>module</code>, and <code>read</code>.</li>
+                        <li>Only <code>full</code> is exclusive. Module access requires <code>data.uses</code> and permits commands only for that module. If full access is occupied, a request with <code>uses</code> falls back to module access; otherwise it falls back to read access.</li>
                         <li>Commands should include <code>id</code>, <code>type: "command"</code>, <code>module</code>, <code>action</code>, and a <code>data</code> object.</li>
-                        <li>Read-only requests use <code>type: "info"</code>; handler-backed requests cover bridge OpenAPI/status, sensor orientation/infrared, camera features, audio volume, speech features/status, and battery status.</li>
+                        <li>Read-access requests use <code>type: "info"</code>; handler-backed requests cover bridge OpenAPI/status, sensor orientation/infrared, camera features, audio volume, speech features/status, and battery status.</li>
                         <li>Responses mirror the request id and include <code>type: "response"</code>, numeric HTTP-like <code>code</code>, and <code>message</code>. Successful handler requests use codes in the <code>2xx</code> range, usually <code>200</code>.</li>
                         <li>Push events arrive with <code>type: "event"</code>, plus <code>module</code>, <code>event</code>, and <code>data</code>.</li>
                         <li>Head touch callbacks are surfaced as <code>module: "head"</code> with the touch <code>sensorId</code> inside <code>data</code>.</li>
-                        <li>Movement commands use <code>data.direction</code> for values like <code>left</code> or <code>forward</code>; <code>head:move</code> accepts all head directions, while <code>head:turn</code> and <code>head:nod</code> restrict that direction to one axis.</li>
+                        <li>Movement commands use <code>data.direction</code> for values like <code>left</code> or <code>forward</code>. <code>head:turn</code> and <code>head:nod</code> instead require <code>data.mode</code> (<code>absolute</code> or <code>relative</code>) and an angle. Relative <code>head:turn</code> accepts either <code>-180..180</code> or <code>0..360</code>; values above 180 map to the equivalent negative angle.</li>
                         <li>Binary camera images and MJPEG streams are available only through the REST API.</li>
                         <li>Screen images use <code>command:screen:image</code> with a file name relative to <code>/sdcard/SanbotBridge/images</code>; omit <code>data.filename</code> to show the main bridge window.</li>
                         <li>Audio playback uses <code>command:audio:play</code> with exactly one of <code>data.url</code> or <code>data.filename</code>; local audio files are relative to <code>/sdcard/SanbotBridge/audio</code>.</li>
@@ -915,6 +929,8 @@
 <script>
     const wsUrlInput = document.getElementById('wsUrl');
     const apiKeyInput = document.getElementById('apiKey');
+    const authorizationLevelInput = document.getElementById('authorizationLevel');
+    const authorizationUsesInput = document.getElementById('authorizationUses');
     const connectionStatus = document.getElementById('connectionStatus');
     const requestJson = document.getElementById('requestJson');
     const nextIdInput = document.getElementById('nextId');
@@ -928,7 +944,7 @@
     const pendingRequests = new Map();
 
     const templates = {
-        authorize: { id: 'req-1', type: 'command', module: 'bridge', action: 'authorize', data: { key: 'sanbot-bridge' } },
+        authorize: { id: 'req-1', type: 'command', module: 'bridge', action: 'authorize', data: { key: 'sanbot-bridge', client: 'websocket-console', level: 'full' } },
         openapi: { id: 'req-1', type: 'info', module: 'bridge', action: 'openapi', data: {} },
         status: { id: 'req-1', type: 'info', module: 'bridge', action: 'status', data: {} },
         config: { id: 'req-1', type: 'info', module: 'bridge', action: 'config', data: {} },
@@ -939,18 +955,18 @@
         'speech-features': { id: 'req-1', type: 'info', module: 'speech', action: 'features', data: {} },
         'speech-status': { id: 'req-1', type: 'info', module: 'speech', action: 'status', data: {} },
         'battery-status': { id: 'req-1', type: 'info', module: 'battery', action: 'status', data: {} },
-        'script-list': { id: 'req-1', type: 'info', module: 'script', action: 'list', data: {} },
+        'flow-list': { id: 'req-1', type: 'info', module: 'flow', action: 'list', data: {} },
         'sensor-read': { id: 'req-1', type: 'query', module: 'led', action: 'whitelight', data: { refid: 'head-light-1' } },
         'robot-move': { id: 'req-1', type: 'command', module: 'robot', action: 'move', data: { direction: 'forward', speed: 5, duration: 10 } },
         'robot-walk': { id: 'req-1', type: 'command', module: 'robot', action: 'walk', data: { distance: 50, speed: 5 } },
-        'robot-turn': { id: 'req-1', type: 'command', module: 'robot', action: 'turn', data: { direction: 'left', angle: 90, speed: 5 } },
+        'robot-turn': { id: 'req-1', type: 'command', module: 'robot', action: 'turn', data: { angle: -90, speed: 5, nowait: false } },
         'robot-modular': { id: 'req-1', type: 'command', module: 'robot', action: 'modular', data: { mode: 'wander', action: 'start' } },
         'robot-stop': { id: 'req-1', type: 'command', module: 'robot', action: 'stop', data: {} },
         'robot-reset': { id: 'req-1', type: 'command', module: 'robot', action: 'reset', data: {} },
         'robot-test': { id: 'req-1', type: 'command', module: 'robot', action: 'test', data: { func: 'ping' } },
         'head-move': { id: 'req-1', type: 'command', module: 'head', action: 'move', data: { direction: 'right_up', angle: 10 } },
-        'head-turn': { id: 'req-1', type: 'command', module: 'head', action: 'turn', data: { direction: 'left', angle: 15 } },
-        'head-nod': { id: 'req-1', type: 'command', module: 'head', action: 'nod', data: { direction: 'up', angle: 10 } },
+        'head-turn': { id: 'req-1', type: 'command', module: 'head', action: 'turn', data: { mode: 'relative', angle: -15 } },
+        'head-nod': { id: 'req-1', type: 'command', module: 'head', action: 'nod', data: { mode: 'relative', angle: 10 } },
         'head-location': { id: 'req-1', type: 'command', module: 'head', action: 'location', data: { hangle: 0, vangle: 0, lock: 'none' } },
         'head-stop': { id: 'req-1', type: 'command', module: 'head', action: 'stop', data: {} },
         'head-reset': { id: 'req-1', type: 'command', module: 'head', action: 'reset', data: {} },
@@ -986,9 +1002,10 @@
         'speech-stop': { id: 'req-1', type: 'command', module: 'speech', action: 'stop', data: {} },
         'battery-config': { id: 'req-1', type: 'command', module: 'battery', action: 'config', data: { mode: 'auto', level: 20 } },
         'battery-charge': { id: 'req-1', type: 'command', module: 'battery', action: 'charge', data: { cancel: false } },
-        'script-upload': { id: 'req-1', type: 'command', module: 'script', action: 'upload', data: { script: 'demo' } },
-        'base-led': { id: 'req-1', type: 'command', module: 'script', action: 'start', data: { script: 'demo' } },
-        'script-stop': { id: 'req-1', type: 'command', module: 'script', action: 'stop', data: {} }
+        'flow-push': { id: 'req-1', type: 'command', module: 'flow', action: 'push', data: { name: 'demo', flow: { version: 4, builder: { variables: [] }, runtime: { nodes: [{ id: 'start', type: 'input', data: { kind: 'event', nodeType: 'start', name: 'Start' } }], edges: [] } } } },
+        'flow-pull': { id: 'req-1', type: 'command', module: 'flow', action: 'pull', data: { name: 'demo' } },
+        'flow-start': { id: 'req-1', type: 'command', module: 'flow', action: 'start', data: { name: 'demo' } },
+        'flow-stop': { id: 'req-1', type: 'command', module: 'flow', action: 'stop', data: {} }
     };
 
     function setStatus(text, kind) {
@@ -1020,6 +1037,11 @@
         next.data = { ...(command.data || {}) };
         if (next.module === 'bridge' && next.action === 'authorize') {
             next.data.key = apiKeyInput.value.trim();
+            next.data.client = 'websocket-console';
+            next.data.level = authorizationLevelInput.value;
+            const uses = authorizationUsesInput.value.trim();
+            if (uses) next.data.uses = uses;
+            else delete next.data.uses;
         }
         return next;
     }
@@ -1145,14 +1167,18 @@
         }
 
         if (typeof response.data === 'object') {
-            return response.data.authorizationLevel || response.data.level || response.data.value || response.message || null;
+            return response.data.level || response.data.authorizationLevel || response.data.value || response.message || null;
         }
 
         return String(response.data);
     }
 
     function formatAuthorizationLevel(level) {
-        return String(level).trim().replace(/[_-]+/g, ' ');
+        const label = String(level).trim().replace(/[_-]+/g, ' ');
+        if (!label) {
+            return 'Authorized';
+        }
+        return `${label.charAt(0).toUpperCase()}${label.slice(1)} access`;
     }
 
     function isSuccessResponse(response) {
@@ -1194,6 +1220,11 @@
                 ? payload.data
                 : {};
             payload.data.key = apiKeyInput.value.trim();
+            payload.data.client = 'websocket-console';
+            payload.data.level = authorizationLevelInput.value;
+            const uses = authorizationUsesInput.value.trim();
+            if (uses) payload.data.uses = uses;
+            else delete payload.data.uses;
         } else if (payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) && Object.keys(payload.data).length === 0) {
             delete payload.data;
         }

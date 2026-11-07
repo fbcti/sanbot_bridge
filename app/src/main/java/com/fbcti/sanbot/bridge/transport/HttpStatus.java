@@ -7,10 +7,13 @@ package com.fbcti.sanbot.bridge.transport;
 /**
  * Provides functions for converting HTTP status codes for and from HTTP status texts.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.0.006
+ * @date        20 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - NEW: added additional response 409 and 413 (1.1.006)
  */
 public enum HttpStatus
 {
@@ -23,6 +26,8 @@ public enum HttpStatus
     NOT_FOUND(404, "Not found"),                            ///< 404 Not found
     NOT_ALLOWED(405, "Not allowed"),                        ///< 405 Not allowed
     NOT_ACCEPTABLE(406, "Not acceptable"),                  ///< 406 Not acceptable
+    CONFLICT(409, "Conflict"),                              ///< 409 Conflict
+    PAYLOAD_TOO_LARGE(413, "Payload too large"),            ///< 413 Payload too large
     INTERNAL_SERVER_ERROR(500, "Internal server error"),    ///< 500 Internal server error
     NOT_IMPLEMENTED(501, "Not implemented"),                ///< 501 Not implemented
     SERVICE_UNAVAILABLE(503, "Service unavailable");        ///< 503 Service unavailable

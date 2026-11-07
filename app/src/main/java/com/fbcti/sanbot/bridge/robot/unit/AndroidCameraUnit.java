@@ -30,8 +30,6 @@ import java.util.Map;
  * All features support a number of bridge request parameters that control how an image is captured
  * by the camera (frame capture parameters) or specify what further image processing is required
  * (image processing parameters). Frame capture parameters are passed to the Sanbot camera manager.
- * Image processing is handled by this camera unit and supports the following parameters
- *
  * If a parameter is not specified the default value will be used. It not in the allowed range the
  * value is clamped to the minimum or maximum allowed value.
  *
@@ -85,6 +83,7 @@ import java.util.Map;
  * @date        4 Sep 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
  */
 public final class AndroidCameraUnit extends BridgeCameraUnit
 {

@@ -28,8 +28,12 @@ import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -43,12 +47,15 @@ import java.util.concurrent.atomic.AtomicLong;
  * @c BridgeRequest, and delegates routing to the implementation of the BridgeTransport.AudioManagerHost
  * interface.
  *
- * The broadcastEvent() method relays events to connected WebSocket clients.
+ * The sendEvent() method relays events to connected WebSocket clients.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.0.006
+ * @date        20 Sep 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - NEW: added module-specific authorization (1.1.006)
  */
 public final class WebSocketTransport extends BridgeTransport
 {
@@ -67,8 +74,8 @@ public final class WebSocketTransport extends BridgeTransport
     /** Object to lock authentication requests. */
     private final Object authorizationLock = new Object();
 
-    /** THe one WebSocket session with read-write authorization. */
-    private WebSocketSession readWriteSession;
+    /** The one WebSocket session with full access. */
+    private WebSocketSession fullAccessSession;
 
     /** List of active WebSocket sessions. */
     private final Set<WebSocketSession> sessions = new CopyOnWriteArraySet<>();
@@ -78,6 +85,15 @@ public final class WebSocketTransport extends BridgeTransport
 
     /** Event counter. */
     private final AtomicLong eventCounter = new AtomicLong(1L);
+
+    /** Counter for requests sent by Bridge to WebSocket clients. */
+    private final AtomicLong outboundRequestCounter = new AtomicLong(1L);
+
+    /** Pending outbound WebSocket requests waiting for a correlated response. */
+    private final Map<String, PendingRequest> pendingRequests = new ConcurrentHashMap<>();
+
+    /** External modules registered during the lifetime of this transport. */
+    private final Set<String> externalModules = new CopyOnWriteArraySet<>();
 
     /***********************************************************************************************
      * CONSTRUCTORS
@@ -143,19 +159,104 @@ public final class WebSocketTransport extends BridgeTransport
         catch (Exception e)
         {
             // If the socket upgrade is not yet accepted it is still possible to send an HTTP error.
-            if (upgradeAccepted == false) 
-                sendError(outputStream, 500, "WebSocket Error", e.getClass().getSimpleName(), logPrefix);
+            if (upgradeAccepted == false) sendError(outputStream, 500, "WebSocket Error", e.getClass().getSimpleName(), logPrefix);
             host.appendTrafficLog(logPrefix + "OUT WebSocket Error " + e.getClass().getSimpleName());
         }
     }
 
     /**
+     * Sends an outbound request and waits for its correlated response.
+     *
+     * The request payload is converted to a JSON string, added to the collection of pending
+     * requests and sent to the intended recipient. A countdown latch is set in the pending
+     * request object to wait until either a response is received or the maximum wait time
+     * expires.
+     *
+     * @param   type            request type
+     * @param   module          request module
+     * @param   action          request action
+     * @param   data            optional request data
+     * @param   timeout         time in milliseconds to wait for response
+     *
+     * @return  response received from client, or error response if no response is received
+     */
+    @NonNull
+    public JsonResponse sendOutboundRequest(@NonNull String type, @NonNull String module, @NonNull String action, JsonElement data, long timeout)
+    {
+        // Create a correlation id.
+        String id = module + "-" + outboundRequestCounter.getAndIncrement();
+
+        // Determine which session to send outbound request to.
+        WebSocketSession session = getTargetSession(module);
+
+        // Return error response if target session is not available.
+        if (session == null) return JsonResponse.clientUnavailable(id, module, action, "No target client is connected");
+
+        // Add outbound request to list of pending requests.
+        PendingRequest pendingRequest = new PendingRequest(session, id, module, action);
+        pendingRequests.put(id, pendingRequest);
+
+        // Create JSON string containing request payload.
+        JsonObject payload = new JsonObject();
+        payload.addProperty(BridgeProtocol.FIELD_ID, id);
+        payload.addProperty(BridgeProtocol.FIELD_TYPE, type);
+        payload.addProperty(BridgeProtocol.FIELD_MODULE, module);
+        payload.addProperty(BridgeProtocol.FIELD_ACTION, action);
+        if ((data != null) && (data.isJsonNull() == false)) payload.add(BridgeProtocol.FIELD_DATA, data.deepCopy());
+        String json = payload.toString();
+
+        try
+        {
+            // Send the request and wait for the response.
+            sendText(session, json);
+            host.appendTrafficLog(logPrefix(session) + "OUT " + type + ":" + module + ":" + action);
+            if (pendingRequest.completed.await(Math.max(1L, timeout), TimeUnit.MILLISECONDS))
+            {
+                if (pendingRequest.response != null) return pendingRequest.response;
+                else return buildClientUnavailableResponseJson(pendingRequest, pendingRequest.failureMessage);
+            }
+            return buildClientUnavailableResponseJson(pendingRequest, "Client response timed out");
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            return buildClientUnavailableResponseJson(pendingRequest, "Interrupted while waiting for client response");
+        }
+        catch (IOException e)
+        {
+            BridgeLog.warning(TAG, "Could not send outbound request", e);
+            revokeSessionAuthorization(session);
+            try { session.socket.close(); }
+            catch (IOException ignored) {}
+            return buildClientUnavailableResponseJson(pendingRequest, "Target client is unavailable");
+        }
+        finally
+        {
+            pendingRequests.remove(id);
+        }
+    }
+
+    /**
+     * Checks whether the specified external module has been registered.
+     *
+     * A registered module remains known after its provider disconnects so requests continue down
+     * the outbound route and report that the target client is unavailable.
+     *
+     * @param   module          module name to check
+     *
+     * @return  @c true if the module has been registered, or @c false if not registered
+     */
+    public boolean isExternalModule(String module)
+    {
+        return (module != null) && externalModules.contains(module);
+    }
+
+    /**
      * Sends an event to authorized clients.
      *
-     * A new JSON object is created containing the specified module and event type, as well as
-     * an auto-incremented event id and the current time stamp. If additional event data is
-     * available it is parsed and added to the JSON object. The resulting JSON object is sent to
-     * all authorized WebSocket clients.
+     * This function just calls sendEvent(String,String,String,WebSocketSession) with the final
+     * parameter equal to @c null to specify there is no originating WebSocker session that must
+     * be excluded from the list of recipients.
      *
      * @param   module          robot module that raised the event
      * @param   event           event type
@@ -163,34 +264,7 @@ public final class WebSocketTransport extends BridgeTransport
      */
     public void broadcastEvent(String module, String event, Object data)
     {
-        // Create JSON object.
-        JsonObject payload = new JsonObject();
-        payload.addProperty(BridgeProtocol.FIELD_ID, "evt-" + eventCounter.getAndIncrement());
-        payload.addProperty(BridgeProtocol.FIELD_TIMESTAMP, EVENT_TIME_FORMAT.format(new Date()));
-        payload.addProperty(BridgeProtocol.FIELD_TYPE, BridgeProtocol.TYPE_EVENT);
-        payload.addProperty(BridgeProtocol.FIELD_MODULE, module);
-        payload.addProperty(BridgeProtocol.FIELD_EVENT, event);
-        if (data != null) payload.add(BridgeProtocol.FIELD_DATA, GSON.toJsonTree(data));
-
-        String json = payload.toString();
-        StringBuilder recipients = new StringBuilder();
-        for (WebSocketSession session : sessions)
-        {
-            // Skip unauthorized clients.
-            if (session.authorizationLevel == AuthorizationLevel.NONE) continue;
-
-            // Send event.
-            try
-            {
-                sendText(session, json);
-                appendRecipient(recipients, session);
-            }
-            catch (IOException e)
-            {
-                BridgeLog.warning(TAG, "Could not push WebSocket event", e);
-            }
-        }
-        host.appendTrafficLog("WS EVT " + BridgeProtocol.TYPE_EVENT + ":" + module + ":" + event + " recipients=" + (recipients.length() > 0 ? recipients.toString() : "none"));
+        sendEvent(module, event, data, null);
     }
 
     /**
@@ -232,7 +306,7 @@ public final class WebSocketTransport extends BridgeTransport
         }
     }
 
-    /**
+     /**
      * Sends a HTML error response.
      *
      * @param   outputStream    output stream to write error response to
@@ -320,7 +394,7 @@ public final class WebSocketTransport extends BridgeTransport
         {
             boolean logDisconnect = (wsSession.suppressDisconnectLog == false);
             sessions.remove(wsSession);
-            releaseSessionAuthorization(wsSession);
+            revokeSessionAuthorization(wsSession);
             if (logDisconnect) host.appendTrafficLog(logPrefix(wsSession) + "disconnect");
         }
     }
@@ -328,26 +402,31 @@ public final class WebSocketTransport extends BridgeTransport
     /**
      * Handles a WebSocket message.
      *
-     * A new BridgeRequest instance is created from the WebSocket message string.
+     * If the message originates from an external module handleExternalModuleMessage() is called to
+     * handle it. In all other cases, a BridgeRequest instance is created from the message and
+     * handled by the appropriate request handler.
      *
      * @param   wsSession       WebSocket session
      * @param   message         WebSocket message to handle
      */
     private void handleMessage(WebSocketSession wsSession, String message)
     {
-        String logMessage = message;
-        JsonObject logObject = JsonUtils.parseJsonObject(message, null);
-        if (logObject != null)
+        host.appendTrafficLog(logPrefix(wsSession) + "IN " + message);
+
+        // Parse the message.
+        JsonObject jsonMessage = JsonUtils.parseJsonObject(message, null);
+
+        // Any response or event type message received on the WebSocket message is assumed to have
+        // been sent by the external client.
+        String type = StringUtils.normalize(JsonUtils.getString(jsonMessage, BridgeProtocol.FIELD_TYPE));
+        if ((BridgeProtocol.TYPE_RESPONSE.equals(type)) || (BridgeProtocol.TYPE_EVENT.equals(type)))
         {
-            JsonElement data = logObject.get(BridgeProtocol.FIELD_DATA);
-            if ((data != null) && (data.isJsonObject()) && (data.getAsJsonObject().size() == 0))
-                logObject.remove(BridgeProtocol.FIELD_DATA);
-            logMessage = GSON.toJson(logObject);
+            handleExternalModuleMessage(wsSession, type, jsonMessage);
+            return;
         }
-        host.appendTrafficLog(logPrefix(wsSession) + "IN " + logMessage);
 
         // Create bridge request.
-        BridgeRequest request = parseBridgeRequest(message);
+        BridgeRequest request = parseBridgeRequest(jsonMessage);
 
         // Validate request.
         JsonResponse validationError = validateRequest(request);
@@ -418,33 +497,59 @@ public final class WebSocketTransport extends BridgeTransport
     /**
      * Handles an authorization request.
      *
-     * If the request payload contains a valid API authorization key the authorization level is
-     * set and a response is sent to the WebSocket client. If not, an error response is sent.
+     * The API authorization key, client identity, and requested authorization level specified in
+     * the request are validated. A provided external module may not have the name of a module
+     * implemented by the bridge service itself. A module used as an authorization scope may be
+     * either internal or external.
      *
      * @param   wsSession       WebSocket session
      * @param   request         bridge request data
      */
     private void handleAuthorizationRequest(WebSocketSession wsSession, @NonNull BridgeRequest request)
     {
-        String key = JsonUtils.getString(JsonUtils.toJsonObject(request.payload, null), BridgeProtocol.FIELD_KEY);
-        if (StringUtils.isBlank(key))
+        JsonObject payload = JsonUtils.toJsonObject(request.payload, null);
+
+        // Validate API authorization key.
+        if (validateApiKey(wsSession, request, payload) == false) return;
+
+        // Parse and validate the client identity, authorization level, optional module provider,
+        // and optional module access scope.
+        String client = StringUtils.normalize(JsonUtils.getString(payload, BridgeProtocol.FIELD_CLIENT));
+        String levelValue = StringUtils.normalize(JsonUtils.getString(payload, BridgeProtocol.FIELD_AUTHORIZATION_LEVEL));
+        AuthorizationLevel level = AuthorizationLevel.fromValue(levelValue);
+        String provides = StringUtils.normalize(JsonUtils.getString(payload, BridgeProtocol.FIELD_PROVIDES));
+        String uses = StringUtils.normalize(JsonUtils.getString(payload, BridgeProtocol.FIELD_USES));
+
+        // Validate request data.
+        String validationError = null;
+        if (StringUtils.isBlank(client)) validationError = "missing client field";
+        else if (level == AuthorizationLevel.NONE)
+            validationError = "level must be full, module, or read";
+        else if (payload.has(BridgeProtocol.FIELD_MODULE))
+            validationError = "module field is not supported; use provides or uses";
+        else if ((level == AuthorizationLevel.MODULE) && (uses == null))
+            validationError = "uses field is required for module access";
+        else if (BridgeProtocol.isInternalModule(provides))
+            validationError = "provided module name conflicts with an internal module";
+        else if (authorizeSession(wsSession, client, level, provides, uses) == false)
+            validationError = "module is already provided by another active client";
+
+        // Send error response if validation failed.
+        if (validationError != null)
         {
-            // No API Key in payload.
-            clearSessionAuthorization(wsSession);
-            sendBridgeResponse(wsSession, JsonResponse.unauthorized(request, "missing API key"));
-            return;
-        }
-        if (host.isApiKeyValid(key) == false)
-        {
-            // API key is invalid.
-            clearSessionAuthorization(wsSession);
-            sendBridgeResponse(wsSession, JsonResponse.unauthorized(request, "invalid API key"));
+            sendBridgeResponse(wsSession, JsonResponse.badRequest(request, validationError));
             return;
         }
 
-        // Authorization successful.
-        AuthorizationLevel authorizationLevel = authorizeSession(wsSession);
-        sendBridgeResponse(wsSession, JsonResponse.create(request, JsonResponse.CODE_OK, authorizationLevel.value()));
+        // Send authorization response.
+        JsonObject responseData = new JsonObject();
+        responseData.addProperty(BridgeProtocol.FIELD_CLIENT, client);
+        responseData.addProperty(BridgeProtocol.FIELD_AUTHORIZATION_LEVEL, wsSession.authorizationValue());
+        if (wsSession.provides != null)
+            responseData.addProperty(BridgeProtocol.FIELD_PROVIDES, wsSession.provides);
+        if (wsSession.uses != null)
+            responseData.addProperty(BridgeProtocol.FIELD_USES, wsSession.uses);
+        sendBridgeResponse(wsSession, JsonResponse.create(request, JsonResponse.CODE_OK, wsSession.authorizationValue(), responseData));
     }
 
     /**
@@ -513,6 +618,104 @@ public final class WebSocketTransport extends BridgeTransport
     }
 
     /**
+     * Handles a message originating from an external module.
+     *
+     * The message can be either an event or a response to bridge-originated request.
+     *
+     * @param   wsSession   WebSocket session that received the message
+     * @param   type        message type (event or response)
+     * @param   message     message received from external module as JSON object
+     */
+    private void handleExternalModuleMessage(WebSocketSession wsSession, String type, JsonObject message)
+    {
+        if (BridgeProtocol.TYPE_EVENT.equals(type))
+        {
+            handleExternalModuleEvent(wsSession, message);
+            return;
+        }
+
+        if (BridgeProtocol.TYPE_RESPONSE.equals(type))
+        {
+            handleExternalModuleResponse(wsSession, message);
+            return;
+        }
+
+        BridgeLog.debug(TAG, "Unsupported message type " + type + " received from external module");
+    }
+
+    /**
+     * Handles an event received from an external module.
+     *
+     * The message data and the WebSocket session are validated before sending the event.
+     *
+     * @param   wsSession   WebSocket session that received the event
+     * @param   message     event message received from external module
+     */
+    private void handleExternalModuleEvent(WebSocketSession wsSession, JsonObject message)
+    {
+        String module = JsonUtils.getString(message, BridgeProtocol.FIELD_MODULE);
+        String event = JsonUtils.getString(message, BridgeProtocol.FIELD_EVENT);
+        if ((module == null) || StringUtils.isBlank(event))
+        {
+            BridgeLog.debug(TAG, "Ignoring malformed external module event");
+            return;
+        }
+
+        if (getTargetSession(module) != wsSession)
+        {
+            BridgeLog.debug(TAG, "Ignoring event from external module " + module);
+            return;
+        }
+
+        JsonElement data = JsonUtils.getElement(message, BridgeProtocol.FIELD_DATA);
+        sendEvent(module, event, data, wsSession);
+    }
+
+    /**
+     * Handles a response received from an external module.
+     *
+     * The message data is validated and copied to the originating pending request, and the
+     * countdown latch set by sendOutboundRequest() is released so that method can return the
+     * received response.
+     *
+     * @param   wsSession   WebSocket session that received the response
+     * @param   message     response message received from external module
+     */
+    private void handleExternalModuleResponse(WebSocketSession wsSession, JsonObject message)
+    {
+        String id = JsonUtils.getString(message, BridgeProtocol.FIELD_ID);
+        if (StringUtils.isBlank(id))
+        {
+            BridgeLog.debug(TAG, "Ignoring outbound response without request id");
+            return;
+        }
+
+        // Retrieve pending request with matching id.
+        PendingRequest pending = pendingRequests.get(id);
+        if (pending == null)
+        {
+            BridgeLog.debug(TAG, "Ignoring uncorrelated outbound response " + id);
+            return;
+        }
+
+        if (pending.session != wsSession)
+        {
+            BridgeLog.debug(TAG, "Ignoring outbound response from unexpected client " + id);
+            return;
+        }
+
+        // Copy response data to pending request object. Use the pending request identity rather
+        // than trusting the module and action echoed by the external client.
+        int code = JsonUtils.getInteger(message, "code", BridgeResponse.CODE_INTERNAL_SERVER_ERROR);
+        String msg = JsonUtils.getString(message, BridgeProtocol.FIELD_MESSAGE);
+        JsonElement data = JsonUtils.getElement(message, BridgeProtocol.FIELD_DATA);
+        pending.response = JsonResponse.create(id, BridgeProtocol.TYPE_RESPONSE, pending.module, pending.action, code, msg, data);
+
+        // Release latch.
+        pending.completed.countDown();
+    }
+
+    /**
      * Sends a JsonResponse instance to the WebSocket client.
      *
      * @param   wsSession       WebSocket session
@@ -529,6 +732,55 @@ public final class WebSocketTransport extends BridgeTransport
         {
             BridgeLog.error(TAG, "Could not send WebSocket response", e);
         }
+    }
+
+    /**
+     * Sends an event to authorized clients.
+     *
+     * A new JSON object is created containing the specified module and event type, as well as
+     * an auto-incremented event id and the current time stamp. If additional event data is
+     * available it is parsed and added to the JSON object. The resulting JSON object is sent to
+     * all authorized WebSocket client sessions, except the specified session if not @c null.
+     *
+     * @param   module          robot module that raised the event
+     * @param   event           event type
+     * @param   data            additional event data
+     * @param   wsSession       WebSocket session that should not be a recipient of the event
+     */
+    private void sendEvent(String module, String event, Object data, WebSocketSession wsSession)
+    {
+        // Create JSON string containing event payload.
+        JsonObject payload = new JsonObject();
+        payload.addProperty(BridgeProtocol.FIELD_ID, "evt-" + eventCounter.getAndIncrement());
+        synchronized (EVENT_TIME_FORMAT)
+        {
+            payload.addProperty(BridgeProtocol.FIELD_TIMESTAMP, EVENT_TIME_FORMAT.format(new Date()));
+        }
+        payload.addProperty(BridgeProtocol.FIELD_TYPE, BridgeProtocol.TYPE_EVENT);
+        payload.addProperty(BridgeProtocol.FIELD_MODULE, module);
+        payload.addProperty(BridgeProtocol.FIELD_EVENT, event);
+        if (data != null) payload.add(BridgeProtocol.FIELD_DATA, GSON.toJsonTree(data));
+        String json = payload.toString();
+
+        StringBuilder recipients = new StringBuilder();
+        for (WebSocketSession session : sessions)
+        {
+            // Skip unauthorized client sessions, and optionally the specified session.
+            if ((session.authorizationLevel == AuthorizationLevel.NONE) || ((wsSession != null) && (session == wsSession)))
+                continue;
+
+            // Send event.
+            try
+            {
+                sendText(session, json);
+                appendRecipient(recipients, session);
+            }
+            catch (IOException e)
+            {
+                BridgeLog.warning(TAG, "Could not push WebSocket event", e);
+            }
+        }
+        host.appendTrafficLog("WS EVT " + BridgeProtocol.TYPE_EVENT + ":" + module + ":" + event + " recipients=" + (recipients.length() > 0 ? recipients.toString() : "none"));
     }
 
     /**
@@ -667,32 +919,27 @@ public final class WebSocketTransport extends BridgeTransport
     }
 
     /**
-     * Creates a BridgeRequest instance from the specified JSON string.
+     * Creates a BridgeRequest instance from the specified JSON object.
      *
-     * @param   text            JSON string containing bridge request data
+     * @param   jsonRequest     JSON object containing bridge request data
      *
-     * @return  BridgeRequest instance created from JSON string, or @c null on error
+     * @return  BridgeRequest instance created from JSON object, or @c null on error
      */
     @Nullable
-    private BridgeRequest parseBridgeRequest(String text)
+    private BridgeRequest parseBridgeRequest(JsonObject jsonRequest)
     {
         try
         {
-            // Exit if text is empty.
-            if (StringUtils.isBlank(text)) return null;
-
-            // Exit if text can not be parsed as JSON object.
-            JsonObject raw = JsonUtils.parseJsonObject(text, null);
-            if (raw == null) return null;
+            if (jsonRequest == null) return null;
 
             // Create BridgeRequest instance.
             return BridgeRequest.create(
                 BridgeRequest.Protocol.WEBSOCKET,
-                JsonUtils.getString(raw, BridgeProtocol.FIELD_ID),
-                StringUtils.normalize(JsonUtils.getString(raw, BridgeProtocol.FIELD_TYPE)),
-                StringUtils.normalize(JsonUtils.getString(raw, BridgeProtocol.FIELD_MODULE)),
-                StringUtils.normalize(JsonUtils.getString(raw, BridgeProtocol.FIELD_ACTION)),
-                JsonUtils.getElement(raw, BridgeProtocol.FIELD_DATA));
+                JsonUtils.getString(jsonRequest, BridgeProtocol.FIELD_ID),
+                StringUtils.normalize(JsonUtils.getString(jsonRequest, BridgeProtocol.FIELD_TYPE)),
+                StringUtils.normalize(JsonUtils.getString(jsonRequest, BridgeProtocol.FIELD_MODULE)),
+                StringUtils.normalize(JsonUtils.getString(jsonRequest, BridgeProtocol.FIELD_ACTION)),
+                JsonUtils.getElement(jsonRequest, BridgeProtocol.FIELD_DATA));
         }
         catch (Exception e)
         {
@@ -796,7 +1043,36 @@ public final class WebSocketTransport extends BridgeTransport
     }
 
     /**
+     * Check if the request payload contains a valid API authorization key.
+     *
+     * @param   wsSession       WebSocket session
+     * @param   request         bridge request data
+     * @param   payload         request payload
+     *
+     * @return  @c true if API authorization key is valid, or @c false if missing or invalid
+     */
+    private boolean validateApiKey(WebSocketSession wsSession, @NonNull BridgeRequest request, JsonObject payload)
+    {
+        String key = JsonUtils.getString(payload, BridgeProtocol.FIELD_KEY);
+        if (StringUtils.isBlank(key))
+        {
+            revokeSessionAuthorization(wsSession);
+            sendBridgeResponse(wsSession, JsonResponse.unauthorized(request, "missing API key"));
+            return false;
+        }
+        if (host.isApiKeyValid(key) == false)
+        {
+            revokeSessionAuthorization(wsSession);
+            sendBridgeResponse(wsSession, JsonResponse.unauthorized(request, "invalid API key"));
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Checks if authorized for bridge request.
+     *
+     * Commands require full access or authorization for the command's module.
      *
      * @param   wsSession       WebSocket session
      * @param   request         request for which to check authorization
@@ -804,21 +1080,19 @@ public final class WebSocketTransport extends BridgeTransport
      * @return  @c null if authorized, JsonResponse instance if not authorized
      */
     @Nullable
-    private JsonResponse validateBridgeRequestAuthorization(WebSocketSession wsSession, @NonNull BridgeRequest request)
+    private JsonResponse validateBridgeRequestAuthorization(@NonNull WebSocketSession wsSession, @NonNull BridgeRequest request)
     {
-        // For command requests read-write authorization is required.
+        // All requests require at least read access.
+        if (wsSession.authorizationLevel == AuthorizationLevel.NONE)
+            return JsonResponse.unauthorized(request, "not authorized");
+
+        // Read access cannot issue commands. Module access is limited to that same module.
         if (BridgeProtocol.TYPE_COMMAND.equals(request.type))
         {
-            if (wsSession.authorizationLevel != AuthorizationLevel.READ_WRITE)
-            {
-                return JsonResponse.forbidden(request, "read/write authorization required for command requests");
-            }
-        }
-
-        // For all other requests at least read requests is required.
-        if (wsSession.authorizationLevel == AuthorizationLevel.NONE)
-        {
-            JsonResponse.unauthorized(request, "not authorized");
+            if (wsSession.authorizationLevel == AuthorizationLevel.READ)
+                return JsonResponse.forbidden(request, "full or module access required for command requests");
+            if ((wsSession.authorizationLevel == AuthorizationLevel.MODULE) && (request.module.equals(wsSession.uses) == false))
+                return JsonResponse.forbidden(request, wsSession.uses + " access does not allow " + request.module + " commands");
         }
         return null;
     }
@@ -843,103 +1117,104 @@ public final class WebSocketTransport extends BridgeTransport
     }
 
     /**
-     * Set the authorization level for the specified WebSocket session.
+     * Sets the authorization value for the specified WebSocket session.
      *
-     * If the specified session is the one session with read-write authorization, or the one session
-     * with read-write authorization is no longer active, the authorization level for the session
-     * is set to read-write. In all other cases it is set to read-only.
+     * Full access is granted when its exclusive slot is available. Otherwise it falls back to
+     * module access using the requested @p uses value, or @p provides when no explicit use scope
+     * was supplied. It falls back to read access when neither is present. Explicit read and module
+     * requests are granted directly and are not exclusive.
      *
-     * @param   wsSession       WebSocket session
-     *
-     * @return  authorization level assigned to WebSocket session
+     * @param   wsSession   WebSocket session for which to determine authorization value
+     * @param   client      client identity
+     * @param   level       requested authorization level provided by the client
+     * @param   provides    optional external module provided by the client
+     * @param   uses        optional module to which the client requests command access
      */
-    private AuthorizationLevel authorizeSession(WebSocketSession wsSession)
+    private boolean authorizeSession(@NonNull WebSocketSession wsSession, @NonNull String client,
+        @NonNull AuthorizationLevel level, String provides, String uses)
     {
         synchronized (authorizationLock)
         {
-            if (readWriteSession == wsSession)
+            // Check if module is not already provided by an active session.
+            WebSocketSession session = (provides == null) ? null : getTargetSession(provides);
+            if ((session != null) && (session != wsSession)) return false;
+
+            AuthorizationLevel granted = level;
+
+            // Clear a stale full access owner before evaluating the exclusive slot.
+            if ((fullAccessSession != null) && (isActive(fullAccessSession) == false))
+                releaseFullAccess(fullAccessSession);
+
+            // Only one active session may be granted full access. If another session owns the slot,
+            // downgrade to module authorization when this client uses or provides a module, or
+            // read authorization when it does neither. A provided module supplies the fallback
+            // access scope when no explicit uses value was requested.
+            if ((level == AuthorizationLevel.FULL) && (fullAccessSession != null) && (fullAccessSession != wsSession))
             {
-                wsSession.authorizationLevel = AuthorizationLevel.READ_WRITE;
-                return wsSession.authorizationLevel;
-            }
-            if (isActive(readWriteSession) == false)
-            {
-                readWriteSession = wsSession;
-                wsSession.authorizationLevel = AuthorizationLevel.READ_WRITE;
-                return wsSession.authorizationLevel;
+                if (uses == null) uses = provides;
+                granted = (uses == null) ? AuthorizationLevel.READ : AuthorizationLevel.MODULE;
             }
 
-            wsSession.authorizationLevel = AuthorizationLevel.READ_ONLY;
-            return wsSession.authorizationLevel;
+            // Reauthorization to a lower level releases the full access slot.
+            if (granted != AuthorizationLevel.FULL) releaseFullAccess(wsSession);
+
+            wsSession.authorizationLevel = granted;
+            wsSession.provides = provides;
+            wsSession.uses = uses;
+            wsSession.client = client;
+            if (provides != null) externalModules.add(provides);
+            if (granted == AuthorizationLevel.FULL) fullAccessSession = wsSession;
+            return true;
         }
     }
 
     /**
-     * Clears the authorization level for a connected WebSocket session.
+     * Releases the exclusive full-access slot held by a session.
      *
-     * This is used when a still-connected client loses authorization, for example after sending
-     * a bridge:authorize request with a missing or invalid API key. If that session was the
-     * one session with read-write authorization, updateSessionAuthorization() is called to select
-     * a new active read-only session to become the read-write session.
-     *
-     * @param   wsSession       WebSocket session
+     * @param   wsSession       WebSocket session for to release slot
      */
-    private void clearSessionAuthorization(@NonNull WebSocketSession wsSession)
+    private void releaseFullAccess(@NonNull WebSocketSession wsSession)
+    {
+        if (fullAccessSession == wsSession)
+        {
+            fullAccessSession = null;
+        }
+    }
+
+    /**
+     * Revokes the authorization value for a connected or closing WebSocket session.
+     *
+     * This is used when a still-connected client loses authorization, or a WebSocket session
+     * closes. Exclusive slots are released.
+     *
+     * @param   wsSession       WebSocket session for which to clear authorization value
+     */
+    private void revokeSessionAuthorization(@NonNull WebSocketSession wsSession)
     {
         synchronized (authorizationLock)
         {
-            boolean update = (readWriteSession == wsSession);
+            releaseFullAccess(wsSession);
+            failPendingOutboundRequests(wsSession);
             wsSession.authorizationLevel = AuthorizationLevel.NONE;
-            if (update)
-            {
-                readWriteSession = null;
-                updateSessionAuthorization();
-            }
+            wsSession.provides = null;
+            wsSession.uses = null;
+            wsSession.client = null;
         }
     }
 
     /**
-     * Releases the authorization slot for a closing WebSocket session.
+     * Fails pending requests when WebSocket client is no longer available.
      *
-     * This is used during disconnect cleanup after the session has been removed from the active
-     * session set. If the closing session held read-write authorization, updateSessionAuthorization()
-     * is called to promote the oldest remaining active read-only session.
-     *
-     * @param   session         WebSocket session being closed
+     * @param   wsSession       WebSocket client that is no longer available
      */
-    private void releaseSessionAuthorization(WebSocketSession session)
+    private void failPendingOutboundRequests(@Nullable WebSocketSession wsSession)
     {
-        synchronized (authorizationLock)
+        for (PendingRequest pending : pendingRequests.values())
         {
-            if (readWriteSession == session)
-            {
-                readWriteSession = null;
-                updateSessionAuthorization();
-            }
-            session.authorizationLevel = AuthorizationLevel.NONE;
+            if (wsSession != null && pending.session != wsSession) continue;
+            pending.failureMessage = "WebSocket client is unavailable";
+            pending.completed.countDown();
         }
-    }
-
-    /**
-     * Promotes a read-only sessions to a read-write session.
-     *
-     * The access level first active read-only session in the session list is promoted to
-     * read-write.
-     */
-    private void updateSessionAuthorization()
-    {
-        WebSocketSession candidate = null;
-        for (WebSocketSession session : sessions)
-        {
-            if ((session.authorizationLevel != AuthorizationLevel.READ_ONLY) || (isActive(session) == false)) continue;
-
-            if ((candidate == null) || (session.sequence < candidate.sequence))  candidate = session;
-        }
-        if (candidate != null)
-        {
-            candidate.authorizationLevel = AuthorizationLevel.READ_WRITE;
-        }
-        readWriteSession = candidate;
     }
 
     /**
@@ -961,22 +1236,37 @@ public final class WebSocketTransport extends BridgeTransport
         sessions.clear();
         synchronized (authorizationLock)
         {
-            readWriteSession = null;
+            fullAccessSession = null;
+            failPendingOutboundRequests(null);
         }
     }
 
     /**
-     * Checks if the specified request is an authorization request.
+     * Checks whether the request is an authorization request.
      *
      * @param   request         bridge request to check
      *
-     * @return  @c true if request ia authorization request
+     * @return  @c true if request is a authorization request
      */
     private boolean isAuthorizeRequest(@NonNull BridgeRequest request)
     {
         if (BridgeProtocol.TYPE_COMMAND.equals(request.type) == false) return false;
-        return BridgeProtocol.MODULE_BRIDGE.equals(request.module)
-            && BridgeProtocol.ACTION_AUTHORIZE.equals(request.action);
+        return ((BridgeProtocol.MODULE_BRIDGE.equals(request.module)) &&
+            (BridgeProtocol.ACTION_AUTHORIZE.equals(request.action)));
+    }
+
+    /**
+     * Builds the JSON text frame for a WebSocket client unavaialble response.
+     *
+     * @param   request         request to which to respond
+     * @param   message         message text
+     *
+     * @return  JsonResponse instance containing response data
+     */
+    @NonNull
+    private JsonResponse buildClientUnavailableResponseJson(@NonNull PendingRequest request, String message)
+    {
+        return JsonResponse.clientUnavailable(request.id, request.module, request.action, message);
     }
 
     /**
@@ -1032,6 +1322,23 @@ public final class WebSocketTransport extends BridgeTransport
     }
 
     /**
+     * Selects the WebSocket client session that handles requests for the specified module.
+     *
+     * @param   module          module for which to find target session
+     *
+     * @return  target Websocket client session, or @c null if session is not available
+     */
+    @Nullable
+    private WebSocketSession getTargetSession(@NonNull String module)
+    {
+        for (WebSocketSession session : sessions)
+        {
+            if (module.equals(session.provides) && isActive(session)) return session;
+        }
+        return null;
+    }
+
+    /**
      * Adds the specified WebSocket sessions details to the recipient list.
      *
      * @param   recipients      list of WebSocket recipients
@@ -1068,34 +1375,106 @@ public final class WebSocketTransport extends BridgeTransport
         return wsSession.clientIp + " ws." + wsSession.sequence + " ";
     }
 
-    /** Defines authorization level granted to WebSocket session. */
+    /***********************************************************************************************
+     * CLASSES / ENUMERATORS / INTERFACES
+     **********************************************************************************************/
+
+    /**
+     * Specifies supported WebSocket client authorization levels.
+     */
     public enum AuthorizationLevel
     {
-        NONE("none"),                               ///< Unauthorized
-        READ_ONLY("read_only"),                     ///< Read-only authorization
-        READ_WRITE("read_write");                   ///< Read-write authorization
+        NONE("none"),                               ///< Unauthorized.
+        READ("read"),                               ///< Read access.
+        MODULE("module"),                          ///< Access to one named module.
+        FULL("full");                              ///< Exclusive full command access.
 
-        // Enumerator value.
+        // String representation of authorization value.
         private final String value;
 
         /**
-         * Constructs a new AuthorizationLevel instance.
+         * Creates enumerator value matching the specified string representation.
          *
-         * The specified authorization level is copied to a member variable.
+         * The specified authorization value is copied to a member variable.
          *
-         * @param   value           string specifying authorization level
+         * @param   value           string representation of authorization value
          */
         AuthorizationLevel(String value) { this.value = value; }
 
         /**
-         * Returns the string representation of the authorization level.
+         * Returns the string representation of the authorization value.
          *
-         * @return  string representation of authorization level
+         * @return  string representation of authorization value
          */
         String value() { return value; }
+
+        /**
+         * Returns the authorization level matching the specified protocol value.
+         *
+         * @param   value       normalized protocol value
+         *
+         * @return  matching authorization level, or NONE if missing or invalid
+         */
+        @NonNull
+        static AuthorizationLevel fromValue(@Nullable String value)
+        {
+            if (value != null)
+            {
+                for (AuthorizationLevel level : values())
+                {
+                    if ((level != NONE) && level.value.equals(value)) return level;
+                }
+            }
+            return NONE;
+        }
     }
 
-    /** Stores a single WebSocket frame. */
+    /**
+     * Mutable wait state for one correlated outbound WebSocket request.
+     */
+    private static final class PendingRequest
+    {
+        /** WebSocket session on which request was received. */
+        final WebSocketSession session;
+
+        /** Request id.*/
+        final String id;
+
+        /** Request module. */
+        final String module;
+
+        /** Request action. */
+        final String action;
+
+        /** Countdown latch used to wait for response to this request. */
+        final CountDownLatch completed = new CountDownLatch(1);
+
+        /** Response to request. */
+        volatile JsonResponse response;
+
+        /** Failure message. */
+        volatile String failureMessage;
+
+        /**
+         * Creates a new PendingRequest instance.
+         *
+         * @param   session         WebSocket session on which request was received
+         * @param   id              unique request id
+         * @param   module          request module
+         * @param   action          request action
+         */
+        PendingRequest(WebSocketSession session, String id, String module, String action)
+        {
+            this.session = session;
+            this.id = id;
+            this.module = module;
+            this.action = action;
+        }
+    }
+
+    /**
+     * Stores a single WebSocket frame.
+     */
     private static final class WebSocketFrame
     {
         final boolean fin;                      ///< If @c true, this is final frame in message.
@@ -1129,13 +1508,22 @@ public final class WebSocketTransport extends BridgeTransport
         final long sequence;                    ///< Message counter.
         final OutputStream outputStream;        ///< Output stream assigned to socket.
 
-        // Lock object used to synchronize sending of messages.
+        /** Lock object used to synchronize sending of messages. */
         final Object sendLock = new Object();
 
-        // Session authorization level.
+        /** Session authorization value. */
         volatile AuthorizationLevel authorizationLevel = AuthorizationLevel.NONE;
 
-        // Suppresses the final disconnect log when a bridge reset intentionally closes the socket.
+        /** Optional external module provided by this client. */
+        volatile String provides;
+
+        /** Optional module to which this client has command access. */
+        volatile String uses;
+
+        /** Client identity declared during the most recent successful authorization. */
+        volatile String client;
+
+        /** Suppresses the final disconnect log when a reset intentionally closes the socket. */
         volatile boolean suppressDisconnectLog;
 
         /**
@@ -1154,6 +1542,16 @@ public final class WebSocketTransport extends BridgeTransport
             this.clientIp = clientIp;
             this.sequence = sequence;
             this.outputStream = outputStream;
+        }
+
+        /**
+         * Returns the authorization level assigned to the session.
+         *
+         * @return  string representation of authorization level
+         */
+        String authorizationValue()
+        {
+            return authorizationLevel.value();
         }
     }
 }

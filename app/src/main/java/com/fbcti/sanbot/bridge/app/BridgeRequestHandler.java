@@ -27,6 +27,7 @@ import com.sanbot.opensdk.function.beans.headmotion.AbsoluteAngleHeadMotion;
 import com.sanbot.opensdk.function.beans.headmotion.RelativeAngleHeadMotion;
 import com.sanbot.opensdk.function.beans.wheelmotion.DistanceWheelMotion;
 import com.sanbot.opensdk.function.beans.wheelmotion.NoAngleWheelMotion;
+import com.sanbot.opensdk.function.beans.wheelmotion.RelativeAngleWheelMotion;
 import com.sanbot.opensdk.function.beans.wing.AbsoluteAngleWingMotion;
 import com.sanbot.opensdk.function.beans.wing.NoAngleWingMotion;
 import com.sanbot.opensdk.function.beans.wing.RelativeAngleWingMotion;
@@ -57,16 +58,21 @@ import java.util.Set;
  * be fixed or flexible. Fixed parameters are parameters that are parsed and validated by the
  * request handlers implemented in this class and are passed to the unit that executes the request
  * as individual function parameters. Flexible parameters are parameters are passed in a Java @c
- * Map instance and must be parsed and validated by the unit itself. The parameter names in the
- * payload are assumed to be normalized, i.e. they are in lower case and do not contain leading or
- * trailing whitespace.
+ * Map instance and must be parsed and validated by the unit itself. Request payloads are preserved
+ * exactly as received. Parameter names handled by this class are therefore case-sensitive and must
+ * use the names defined by the Bridge protocol.
  *
- * @version     1.0.004
- * @date        5 Oct 2026
+ * @version     1.0.006
+ * @date        24 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - CHANGE: @e command:robot:turn now requires a signed relative angle (1.0.006)
+ * - CHANGE: @e command:head:turn and @e command:head:nod now require a motion mode and signed
+ *   angle (1.0.006)
+ * - NEW: @e info:bridge:modules request added to external module status (1.0.006)
+ * - CHANGE: @e script commands are removed (1.0.006)
  * - NEW: @c nowait parameter added to force motion commands to be executed immediately (1.0.004)
  * - CHANGE: @c moveHeadToAbslutePosition() changed to moveHeadToAbsolutePosition() (1.0.003)
  */
@@ -126,6 +132,8 @@ public final class BridgeRequestHandler
                     return infoBridgeStatus(request);
                 if (BridgeProtocol.ACTION_CONFIG.equals(request.action))
                     return infoBridgeConfig(request);
+                if (BridgeProtocol.ACTION_MODULES.equals(request.action))
+                    return infoBridgeModules(request);
             }
 
             // Handle 'info:sensor' requests.
@@ -165,13 +173,6 @@ public final class BridgeRequestHandler
             {
                 if (BridgeProtocol.ACTION_STATUS.equals(request.action))
                     return infoBatteryStatus(request);
-            }
-
-            // Handle `info:script' requests.
-            if (BridgeProtocol.MODULE_SCRIPT.equals(request.module))
-            {
-                if (BridgeProtocol.ACTION_LIST.equals(request.action))
-                    return infoScriptList(request);
             }
 
             // Request is unsupported.
@@ -383,17 +384,6 @@ public final class BridgeRequestHandler
                     return commandBatteryCharge(request);
             }
 
-            // Handle 'command:script' requests.
-            if (BridgeProtocol.MODULE_SCRIPT.equals(request.module))
-            {
-                if (BridgeProtocol.ACTION_UPLOAD.equals(request.action))
-                    return commandScriptUpload(request);
-                if (BridgeProtocol.ACTION_START.equals(request.action))
-                    return commandScriptStart(request);
-                if (BridgeProtocol.ACTION_STOP.equals(request.action))
-                    return commandScriptStop(request);
-            }
-
             // Request is unsupported.
             return JsonResponse.notFound(request, "unsupported request " + request.toString());
         }
@@ -558,6 +548,21 @@ public final class BridgeRequestHandler
     {
         // Call bridge service method.
         return JsonResponse.bridgeResult(request, service.getConfigData());
+    }
+
+    /**
+     * Handles a request to return external module information.
+     *
+     * The @e info:bridge:modules request is forwarded to the bridge service. The payload for the
+     * request is empty.
+     *
+     * @return  JsonResponse instance containing status information
+     */
+    @NonNull
+    private JsonResponse infoBridgeModules(@NonNull BridgeRequest request)
+    {
+        // Call bridge service method.
+        return JsonResponse.bridgeResult(request, service.getModuleData());
     }
 
     /**
@@ -738,23 +743,6 @@ public final class BridgeRequestHandler
         return JsonResponse.bridgeResult(request, service.getBatteryStatusData());
     }
 
-    /**
-     * Handles a request to return the list of available scripts.
-     *
-     * The @e info:script:list command is forwarded to the bridge service. The payload for the
-     * request is empty.
-     *
-     * @param   request         bridge information request to handle
-     *
-     * @return  JsonResponse instance containing list of available scripts
-     */
-    @NonNull
-    private JsonResponse infoScriptList(@NonNull BridgeRequest request)
-    {
-        // Call bridge service method.
-        return JsonResponse.bridgeResult(request, service.getScriptList());
-    }
-
     /** @} */
 
     /**
@@ -916,12 +904,13 @@ public final class BridgeRequestHandler
      * request is
      * @code{.json}
      * {
-     *      "direction": (mandatory) one of ["left", "right", "stop"],
-     *      "angle": (mandatory) angle in degrees,
+     *      "angle": (mandatory) signed relative angle in range [-360..360],
      *      "speed": (optional) speed in range [1..10], default 5
      *      "nowait": (optional) one of [true, false]
      * }
      * @endcode
+     * Negative angles turn the robot left and positive angles turn the robot right.
+     *
      * By default, the command is only executed if the previous requested motion operation has
      * completed. If @c nowait equal @c true, the command is executed immediately, interrupting the
      * current operation.
@@ -935,24 +924,25 @@ public final class BridgeRequestHandler
     {
         // Get request properties from JSON payload.
         JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String direction = JsonUtils.getString(payload, "direction");
         Integer angle = JsonUtils.getInteger(payload, "angle");
         int speed = JsonUtils.getInteger(payload, "speed", 5);
         boolean nowait = JsonUtils.getBoolean(payload, "nowait", false);
 
-        // Validate direction property and convert to Sanbot SDK wheel action.
-        if (direction == null) return missingProperty(request, "direction");
-        Byte action = SanbotMappings.mapRelativeAngleWheelMotionAction(direction);
-        if (action == null) return invalidProperty(request, "direction", direction);
-
         // Validate angle property.
-        if ((angle == null) || (angle < 0) || (angle > 360)) return invalidProperty(request, "angle", angle);
+        if (angle == null) return missingProperty(request, "angle");
+        if ((angle < -360) || (angle > 360)) return invalidProperty(request, "angle", angle);
 
         // Validate speed property.
         if ((speed < 1) || (speed > 10)) return invalidProperty(request, "speed", speed);
 
+        // Derive the SDK direction and unsigned magnitude from the signed bridge protocol angle.
+        byte action = angle < 0
+            ? RelativeAngleWheelMotion.TURN_LEFT : RelativeAngleWheelMotion.TURN_RIGHT;
+        int magnitude = Math.abs(angle);
+
         // Call motion unit method.
-        DataResult result = service.getSanbotMotionUnit().turnRobotByAngle(action, speed, angle, nowait);
+        DataResult result = service.getSanbotMotionUnit().turnRobotByAngle(
+            action, speed, magnitude, nowait);
         return JsonResponse.bridgeResult(request, result);
     }
 
@@ -1189,14 +1179,15 @@ public final class BridgeRequestHandler
      * is
      * @code{.json}
      * {
-     *      "direction": (optional) one of ["left", "right"],
-     *      "angle": (mandatory) absolute or relative angle; see below
+     *      "mode": (mandatory) one of ["absolute", "relative"],
+     *      "angle": (mandatory) signed absolute or relative angle; see below
      * }
      * @endcode
-     * If @c direction is not specified motion is absolute, i.e. the head is moved @e to the
-     * specified horizontal angle. Absolute motion uses centered coordinates in range [-90..90]. If
-     * @c direction is specified, motion is relative and the head is moved @e by the specified
-     * angle. Relative horizontal angles must be in range [0..180].
+     * In @c absolute mode the head is moved @e to the specified horizontal angle using centered
+     * coordinates in range [-90..90]. In @c relative mode the head is moved @e by the specified
+     * angle in range [-180..180]. Negative angles move the head left and positive angles move the
+     * head right. Alternatively, relative angles may be specified as positive numbers in range
+     * [0..360].
      *
      * @param   request bridge command request to handle
      *
@@ -1207,29 +1198,37 @@ public final class BridgeRequestHandler
     {
         // Get request properties from JSON payload.
         JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String direction = JsonUtils.getString(payload, "direction");
+        String mode = JsonUtils.getString(payload, "mode");
         Integer angle = JsonUtils.getInteger(payload, "angle");
 
-        // Set flag specifying if movement is absolute or relative.
-        boolean absolute = (direction == null);
+        // Validate mode property and set flag specifying if movement is absolute or relative.
+        if (mode == null) return missingProperty(request, "mode");
+        mode = mode.trim();
+        boolean absolute = "absolute".equalsIgnoreCase(mode);
+        if ((absolute == false) && ("relative".equalsIgnoreCase(mode) == false))
+            return invalidProperty(request, "mode", mode);
 
-        // Validate the angle property. For absolute movement the bridge protocol angle must be
-        // converted to a Sanbot SDK angle.
+        // Validate the angle property.
         if (angle == null) return missingProperty(request, "angle");
-        if (absolute) angle = SanbotMappings.mapHeadAngle(angle, true);
-        if (validateHeadAngle(angle, absolute, true) == false) return invalidProperty(request, "angle", angle);
 
-        // If direction property is not specified call motion unit method.
+        // For absolute movement convert the centered bridge protocol angle to a Sanbot SDK angle.
         if (absolute)
-            return JsonResponse.bridgeResult(request, service.getSanbotMotionUnit().moveHeadToAngle(AbsoluteAngleHeadMotion.ACTION_HORIZONTAL, angle));
+        {
+            int sdkAngle = SanbotMappings.mapHeadAngle(angle, true);
+            if (validateHeadAngle(sdkAngle, true, true) == false) return invalidProperty(request, "angle", angle);
+            return JsonResponse.bridgeResult(request, service.getSanbotMotionUnit().moveHeadToAngle(
+                AbsoluteAngleHeadMotion.ACTION_HORIZONTAL, sdkAngle));
+        }
 
-        // Validate direction property.
-        Byte action = SanbotMappings.mapRelativeAngleHeadMotionAction(direction);
-        if ((action == null) || ((action != RelativeAngleHeadMotion.ACTION_LEFT) && (action != RelativeAngleHeadMotion.ACTION_RIGHT)))
-            return invalidProperty(request, "direction", direction);
+        // For relative movement derive the SDK direction and unsigned magnitude from the signed
+        // bridge protocol angle.
+        if ((angle < -180) || (angle > 360)) return invalidProperty(request, "angle", angle);
+        if (angle > 180) angle -= 360;
+        byte action = (angle < 0) ? RelativeAngleHeadMotion.ACTION_LEFT : RelativeAngleHeadMotion.ACTION_RIGHT;
 
         // Call motion unit method.
-        return JsonResponse.bridgeResult(request, service.getSanbotMotionUnit().moveHeadByAngle(action, angle));
+        return JsonResponse.bridgeResult(request,
+            service.getSanbotMotionUnit().moveHeadByAngle(action, Math.abs(angle)));
     }
 
     /**
@@ -1239,14 +1238,14 @@ public final class BridgeRequestHandler
      * is
      * @code{.json}
      * {
-     *      "direction": (optional) one of ["up", "down"],
-     *      "angle": (mandatory) absolute or relative angle; see below
+     *      "mode": (mandatory) one of ["absolute", "relative"],
+     *      "angle": (mandatory) signed absolute or relative angle; see below
      * }
      * @endcode
-     * If @c direction is not specified motion is absolute, i.e. the head is moved @e to the
-     * specified vertical angle. Absolute motion uses centered coordinates in range [-13..10]. If
-     * @c direction is specified, motion is relative and the head is moved @e by the specified
-     * angle. Relative vertical angles must be in range [0..25].
+     * In @c absolute mode the head is moved @e to the specified vertical angle using centered
+     * coordinates in range [-13..10]. In @c relative mode the head is moved @e by the specified
+     * angle in range [-25..25]. Negative angles move the head down and positive angles move the
+     * head up.
      *
      * @param   request         bridge command request to handle
      *
@@ -1257,36 +1256,42 @@ public final class BridgeRequestHandler
     {
         // Get request properties from JSON payload.
         JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String direction = JsonUtils.getString(payload, "direction");
+        String mode = JsonUtils.getString(payload, "mode");
         Integer angle = JsonUtils.getInteger(payload, "angle");
 
-        // Set flag specifying if movement is absolute or relative.
-        boolean absolute = (direction == null);
+        // Validate mode property and set flag specifying if movement is absolute or relative.
+        if (mode == null) return missingProperty(request, "mode");
+        mode = mode.trim();
+        boolean absolute = "absolute".equalsIgnoreCase(mode);
+        if ((absolute == false) && ("relative".equalsIgnoreCase(mode) == false))
+            return invalidProperty(request, "mode", mode);
 
-        // Validate the angle property. For absolute movement the bridge protocol angle must be
-        // converted to a Sanbot SDK angle.
+        // Validate the angle property.
         if (angle == null) return missingProperty(request, "angle");
-        if (absolute) angle = SanbotMappings.mapHeadAngle(angle, false);
-        if (validateHeadAngle(angle, absolute, false) == false) return invalidProperty(request, "angle", angle);
 
-        // If direction property is not specified call motion unit method.
-        if (direction == null)
-            return JsonResponse.bridgeResult(request, service.getSanbotMotionUnit().moveHeadToAngle(AbsoluteAngleHeadMotion.ACTION_VERTICAL, angle));
+        // For absolute movement convert the centered bridge protocol angle to a Sanbot SDK angle.
+        if (absolute)
+        {
+            int sdkAngle = SanbotMappings.mapHeadAngle(angle, false);
+            if (validateHeadAngle(sdkAngle, true, false) == false) return invalidProperty(request, "angle", angle);
+            return JsonResponse.bridgeResult(request, service.getSanbotMotionUnit().moveHeadToAngle(
+                AbsoluteAngleHeadMotion.ACTION_VERTICAL, sdkAngle));
+        }
 
-        // Validate direction property.
-        Byte action = SanbotMappings.mapRelativeAngleHeadMotionAction(direction);
-        if ((action == null) || ((action != RelativeAngleHeadMotion.ACTION_UP) && (action != RelativeAngleHeadMotion.ACTION_DOWN)))
-            return invalidProperty(request, "direction", direction);
+        // For relative movement derive the SDK direction and unsigned magnitude from the signed
+        // bridge protocol angle.
+        if ((angle < -25) || (angle > 25)) return invalidProperty(request, "angle", angle);
+        byte action = (angle < 0) ? RelativeAngleHeadMotion.ACTION_DOWN : RelativeAngleHeadMotion.ACTION_UP;
 
         // Call motion unit method.
-        return JsonResponse.bridgeResult(request, service.getSanbotMotionUnit().moveHeadByAngle(action, angle));
+        return JsonResponse.bridgeResult(request, service.getSanbotMotionUnit().moveHeadByAngle(action, Math.abs(angle)));
     }
 
     /**
      * Handles a request to move the head to the specified absolute location.
      *
-     * The @e command:head:location request is forwarded to the motion unit. The payload for the request
-     * is
+     * The @e command:head:location request is forwarded to the motion unit. The payload for the
+     * request is
      * @code{.json}
      * {
      *      "hangle": (mandatory) absolute horizontal angle,
@@ -2437,8 +2442,8 @@ public final class BridgeRequestHandler
     /**
      * Handles a request to update the speech settings.
      *
-     * This method extracts the flow-control properties and forwards the remaining settings to the
-     * speech unit. The payload for the @e command:speech:config is
+     * This method extracts the speech properties and forwards the remaining settings to the speech
+     * unit. The payload for the @e command:speech:config is
      * @code{.json}
      * {
      *      "reset": (optional) reset parameters to default values, one of [true, false],
@@ -2654,90 +2659,6 @@ public final class BridgeRequestHandler
         // Call motion unit method.
         DataResult result = service.chargeBattery(charge);
         return JsonResponse.bridgeResult(request, result);
-    }
-
-    /**
-     * Handles a request to upload a script file.
-     *
-     * The @e command:script:upload request is forwarded to the bridge service. The payload for the
-     * request is
-     * @code{.json}
-     * {
-     *      "name": (mandatory) name of script to execute,
-     *      "content": (mandatory) string containing script data
-     * }
-     * @endcode
-     * The script name may only contain alpha-numerical characters and underscores.
-     *
-     * @param   request         bridge command request to handle
-     *
-     * @return  JsonResponse instance containing operation result
-     */
-    @NonNull
-    private JsonResponse commandScriptUpload(@NonNull BridgeRequest request)
-    {
-        // Get request properties from JSON payload.
-        JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String name = JsonUtils.getString(payload, "name");
-        String content = JsonUtils.getString(payload, "content");
-
-        // Validate name property. The script name may only contain alphanumeric characters.
-        if ((StringUtils.isBlank(name)) || (name.matches("[a-zA-Z0-9_]*") == false))
-            return invalidProperty(request, "name", name);
-
-        // Validate content property.
-        if (StringUtils.isBlank(content)) return missingProperty(request, "content");
-
-        // Call bridge service method.
-        return JsonResponse.bridgeResult(request, service.writeScript(name, content));
-    }
-
-    /**
-     * Handles a request to start executing a script.
-     *
-     * The @e command:script:start request is forwarded to the bridge service. The payload for the
-     * request is
-     * @code{.json}
-     * {
-     *      "name": (mandatory) name of script to execute
-     * }
-     * @endcode
-     * The script name may only contain alpha-numerical characters and underscores.
-     *
-     * @param   request         bridge command request to handle
-     *
-     * @return  JsonResponse instance containing operation result
-     */
-    @NonNull
-    private JsonResponse commandScriptStart(@NonNull BridgeRequest request)
-    {
-        // Get request properties from JSON payload.
-        JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String name = JsonUtils.getString(payload, "name");
-
-        // Validate name property. The script name may only contain alphanumeric characters.
-        if ((StringUtils.isBlank(name)) || (name.matches("[a-zA-Z0-9_]*") == false))
-            return invalidProperty(request, "name", name);
-
-        // Call bridge service method.
-        return JsonResponse.bridgeResult(request, service.startScript(name));
-    }
-
-    /**
-     * Handles a request to stop executing the current script.
-     *
-     * The @e command:script:stop request is forwarded to the bridge service. The payload for the
-     * request is empty.
-     *
-     * @param   request         bridge command request to handle
-     *
-     * @return  JsonResponse instance containing operation result
-     */
-    @NonNull
-    private JsonResponse commandScriptStop(@NonNull BridgeRequest request)
-    {
-        // Call service method to stop the script.
-        return JsonResponse.bridgeResult(request, service.stopScript());
     }
 
     /* @} */

@@ -4,15 +4,22 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
 /**
  * Defines shared bridge service transport protocol constants.
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.0.006
+ * @date        20 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - NEW: added function to check if a module is an internal module (1.1.006)
+ * - NEW: added definitions for client identity and authorization level (1.1.006)
  * - NEW: added event signaling motion has stopped (1.1.003)
  * - CHANGE: multiple event names updated (1.1.003)
  */
@@ -55,6 +62,10 @@ public final class BridgeProtocol
     public static final String FIELD_EVENT = "event";
     public static final String FIELD_DATA = "data";
     public static final String FIELD_KEY = "key";
+    public static final String FIELD_CLIENT = "client";
+    public static final String FIELD_AUTHORIZATION_LEVEL = "level";
+    public static final String FIELD_PROVIDES = "provides";
+    public static final String FIELD_USES = "uses";
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // RESPONSE TYPES
@@ -91,7 +102,6 @@ public final class BridgeProtocol
     public static final String MODULE_AUDIO = "audio";
     public static final String MODULE_VIDEO = "video";
     public static final String MODULE_SCREEN = "screen";
-    public static final String MODULE_SCRIPT = "script";
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // DEFINITIONS FOR ROBOT ACTIONS
@@ -106,7 +116,6 @@ public final class BridgeProtocol
     public static final String ACTION_STATUS = "status";
     public static final String ACTION_CONFIG = "config";
     public static final String ACTION_FEATURES = "features";
-    public static final String ACTION_UPLOAD = "upload";
     public static final String ACTION_REMOVE = "remove";
     public static final String ACTION_MOVE = "move";
     public static final String ACTION_LOCATION = "location";
@@ -132,6 +141,7 @@ public final class BridgeProtocol
     public static final String ACTION_ORIENTATION = "orientation";
     public static final String ACTION_INFRARED = "infrared";
     public static final String ACTION_LIST = "list";
+    public static final String ACTION_MODULES = "modules";
     public static final String ACTION_TEST = "test";
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -210,7 +220,6 @@ public final class BridgeProtocol
     public static final String SENSOR_ACTIVEIR = "infrared";
     public static final String SENSOR_VOICELOCATE = "voicelocate";
 
-
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // MEDIA STREAM TYPES
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -232,10 +241,29 @@ public final class BridgeProtocol
      * TOUCH SENSORS
      **********************************************************************************************/
 
+    /** Immutable set of touch sensor names. */
     public static final String[] TOUCH_SENSORS = { "invalid_sensor",
         "right_chin", "left_chin", "chest_left", "chest_right", "head_back_left", "head_back_right",
         "back_left", "back_right", "hand_left", "hand_right", "head_top", "head_front_left", "head_front_right"
     };
+
+    /** Immutable set of modules implemented by bridge service itself. */
+    private static final Set<String> INTERNAL_MODULES = Collections.unmodifiableSet(
+        new LinkedHashSet<>(Arrays.asList(
+            MODULE_ROBOT,
+            MODULE_BRIDGE,
+            MODULE_BATTERY,
+            MODULE_HEAD,
+            MODULE_ARMS,
+            MODULE_FACE,
+            MODULE_LED,
+            MODULE_CAMERA,
+            MODULE_SPEECH,
+            MODULE_SENSOR,
+            MODULE_AUDIO,
+            MODULE_VIDEO,
+            MODULE_SCREEN
+        )));
 
     /***********************************************************************************************
      * CONSTRUCTORS
@@ -244,5 +272,21 @@ public final class BridgeProtocol
     /** Private constructor preventing utility class instantiation. */
     private BridgeProtocol()
     {
+    }
+
+    /***********************************************************************************************
+     * PUBLIC METHODS
+     **********************************************************************************************/
+
+    /**
+     * Checks whether a module is implemented by bridge service itself.
+     *
+     * @param   module          normalized module name to check
+     *
+     * @return  @c true if the module is internal, otherwise @c false
+     */
+    public static boolean isInternalModule(String module)
+    {
+        return ((module != null) && (INTERNAL_MODULES.contains(module)));
     }
 }

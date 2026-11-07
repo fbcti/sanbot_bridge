@@ -15,10 +15,13 @@ import com.google.gson.Gson;
  *
  * This abstract class implements functionality common to the specific result classes.
  *
- * @version     1.0.001
- * @date        24 Jun 2026
+ * @version     1.0.006
+ * @date        21 Oct 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - NEW: added @e payload_too_large result code (1.0.006)
  */
 public abstract class BridgeResult
 {
@@ -94,6 +97,7 @@ public abstract class BridgeResult
         FAILURE("operation_failure", HttpStatus.INTERNAL_SERVER_ERROR.code),
         SANBOT_ERROR("sanbot_sdk_error", HttpStatus.INTERNAL_SERVER_ERROR.code),
         INVALID_PARAMS("invalid_parameter", HttpStatus.BAD_REQUEST.code),
+        PAYLOAD_TOO_LARGE("payload_too_large", HttpStatus.PAYLOAD_TOO_LARGE.code),
         NOT_AVAILABLE("resource_not_available", HttpStatus.SERVICE_UNAVAILABLE.code),
         NOT_READY("not_available", HttpStatus.SERVICE_UNAVAILABLE.code),
         NOT_SUPPORTED("feature_not_supported", HttpStatus.NOT_IMPLEMENTED.code),

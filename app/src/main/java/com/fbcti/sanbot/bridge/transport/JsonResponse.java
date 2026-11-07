@@ -18,10 +18,13 @@ import com.google.gson.JsonObject;
  * Instances of this class are sent to clients to report the outcome of @c info and @c command
  * bridge requests. The response object is immutable - all member variables are declared @c final.
  *
- * @version     1.0.001
+ * @version     1.0.006
  * @date        21 Jul 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - NEW: added clientUnavailable() method (1.0.006)
  */
 public class JsonResponse extends BridgeResponse
 {
@@ -258,6 +261,7 @@ public class JsonResponse extends BridgeResponse
      *
      * @return  instance of @c JsonResponse class
      */
+    @NonNull
     public static JsonResponse notAcceptable(BridgeRequest request, String message)
     {
         return new JsonResponse(request, CODE_NOT_ACCEPTABLE, message, null);
@@ -295,6 +299,22 @@ public class JsonResponse extends BridgeResponse
     public static JsonResponse internalError(BridgeRequest request, String message)
     {
         return new JsonResponse(request, CODE_INTERNAL_SERVER_ERROR, message, null);
+    }
+
+    /**
+     * Creates a response for an outbound request whose target client is unavailable.
+     *
+     * @param   id              outbound request id
+     * @param   module          request module
+     * @param   action          request action
+     * @param   message         human-readable response message
+     *
+     * @return  instance of @c JsonResponse class
+     */
+    @NonNull
+    public static JsonResponse clientUnavailable(String id, String module, String action, String message)
+    {
+        return new JsonResponse(id, BridgeProtocol.TYPE_RESPONSE, module, action, CODE_SERVICE_UNAVAILABLE, message, null);
     }
 
     /** @} */

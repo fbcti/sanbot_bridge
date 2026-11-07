@@ -47,7 +47,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * follow, and duck-run) is controlled by the @c ModularMotionManager API.
  *
  * Wheel motion commands are queued, so each command is executed only when the operation requested
- * by a previous command has completed or timed out.
+ * by a previous command has completed or timed out. If a @c nowait request parameter with value
+ * @c true is added to the request the command is executed immediately and all queued commands are
+ * cancelled.
  *
  * The following motion managers are exposed by the Sanbot SDK but are not supported by the Sanbot
  * S1-B2 robot type and are therefore not used by this class:
@@ -136,7 +138,7 @@ public final class SanbotMotionUnit extends BridgeUnit
      * @param   action          wheels action
      * @param   speed           speed with which to move wheels
      * @param   duration        motion duration in units of 100ms
-     * @param   nowait          if @c true, discard waiting commands and interrupt the active motion
+     * @param   nowait          if @c true, execute command immediately and discard waiting commands
      *
      * Possible values of @p action are specified by the Sanbot SDK @c NoAngleWheelMotion class.
      *
@@ -170,7 +172,7 @@ public final class SanbotMotionUnit extends BridgeUnit
      * @param   action          wheels action
      * @param   speed           speed with which to move wheels
      * @param   distance        number of centimeters to move robot
-     * @param   nowait          if @c true, discard waiting commands and interrupt the active motion
+     * @param   nowait          if @c true, execute command immediately and discard waiting commands
      *
      * Possible values of @p action are specified by Sanbot SDK @c DistanceWheelMotion class members
      * (@c ACTION_FORWARD_RUN and @c ACTION_STOP_RUN). Allowed values of @p speed are from 1 to 10.
@@ -202,7 +204,7 @@ public final class SanbotMotionUnit extends BridgeUnit
      * @param   action          wheels action
      * @param   speed           speed with which to move wheels
      * @param   angle           angle to rotate robot by
-     * @param   nowait          if @c true, discard waiting commands and interrupt the active motion
+     * @param   nowait          if @c true, execute command immediately and discard waiting commands
      *
      * Possible values of @p action are specified by Sanbot SDK @c RelativeAngleWheelMotion class
      * members (@c TURN_LEFT, @c TURN_RIGHT and @c TURN_STOP). Allowed values of @p speed are from 1
