@@ -8,7 +8,7 @@ powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
     "$sourceDirectory = [System.IO.Path]::GetFullPath($env:DASHBOARD_BUILD_DIR);" ^
     "$htmlPath = Join-Path $sourceDirectory 'dashboard-console-source.html';" ^
     "$scriptPath = Join-Path $sourceDirectory 'dashboard-console-source.js';" ^
-    "$outputPath = Join-Path $sourceDirectory 'dashboard-console.html';" ^
+    "$outputPath = Join-Path (Split-Path -Parent $sourceDirectory.TrimEnd([System.IO.Path]::DirectorySeparatorChar)) 'dashboard-console.html';" ^
     "if (-not (Test-Path -LiteralPath $htmlPath -PathType Leaf)) { throw ('Missing input file: ' + $htmlPath) };" ^
     "if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { throw ('Missing input file: ' + $scriptPath) };" ^
     "$utf8 = New-Object System.Text.UTF8Encoding($false);" ^

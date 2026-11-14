@@ -7,7 +7,7 @@
 **/build/
 
 # Local Android SDK configuration
-/local.properties
+**/local.properties
 
 # Generated documentation
 /doc/html/
@@ -20,8 +20,8 @@
 *.keystore
 
 # Vendor SDK binaries (download separately; see README.md)
-/app/libs/*.aar
-/app/libs/*.jar
+/bridge-app/app/libs/*.aar
+/bridge-app/app/libs/*.jar
 
 # Operating-system metadata
 .DS_Store

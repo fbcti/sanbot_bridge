@@ -826,6 +826,10 @@
                     <strong>Envelope</strong>
                     <span>All responses return `message`. Code `0` says `OK`, code `4` says `SDK error`, and `data` is only present when extra payload data is available.</span>
                 </div>
+                <div class="summary-item">
+                    <strong>WebSocket Access</strong>
+                    <span>WebSocket clients request `full`, `module`, or `read` access. Module access requires a `uses` field naming the permitted module.</span>
+                </div>
             </div>
         </div>
     </section>
@@ -976,7 +980,7 @@
         addInfo("speech", "features", "Get speech features");
         addInfo("speech", "status", "Get speech status");
         addInfo("battery", "status", "Get battery status");
-        addInfo("script", "list", "Get available scripts");
+        addInfo("flow", "list", "Get available flows");
 
         // Query requests, in the same order as handleQueryRequest().
         addPost("query", "led", "whitelight", "Query head white-light status",
@@ -1087,9 +1091,20 @@
                 default: false
             }
         }));
-        addPost("command", "script", "upload", "Upload a script", object({ name: text, content: text }, ["name", "content"]), true);
-        addPost("command", "script", "start", "Start a script", object({ name: text }, ["name"]), true);
-        addPost("command", "script", "stop", "Stop the current script");
+        const flowName = {
+            type: "string", pattern: "^[a-zA-Z0-9_@-]+$",
+            description: "Flow name without the .srf suffix."
+        };
+        addPost("command", "flow", "push", "Validate and push a flow", object({
+            name: flowName,
+            flow: {
+                type: "object", additionalProperties: true,
+                description: "Complete version-4 flow document. The serialized document is limited to 1 MiB."
+            }
+        }, ["name", "flow"]), true);
+        addPost("command", "flow", "pull", "Pull a flow", object({ name: flowName }, ["name"]), true);
+        addPost("command", "flow", "start", "Start a flow", object({ name: flowName }, ["name"]), true);
+        addPost("command", "flow", "stop", "Stop the current flow");
 
         // Media requests, in the same order as handleMediaRequest().
         addMedia("camera", "picture", "Download a camera picture", "image/*", [cameraQuery]);
@@ -1419,37 +1434,39 @@
                 },
                 HeadTurnRequest: {
                     type: "object",
-                    required: ["angle"],
+                    required: ["mode", "angle"],
                     properties: {
-                        direction: {
+                        mode: {
                             type: "string",
-                            enum: ["left", "right"],
-                            description: "Optional. Omit for absolute horizontal movement. Send `left` or `right` for relative movement."
+                            enum: ["absolute", "relative"],
+                            default: "relative",
+                            description: "Selects whether the signed angle is a target position or a displacement."
                         },
                         angle: {
                             type: "integer",
                             default: 0,
-                            minimum: -90,
-                            maximum: 180,
-                            description: "Absolute movement uses centered -90..90. Relative left/right movement uses 0..180."
+                            minimum: -180,
+                            maximum: 360,
+                            description: "Absolute mode uses centered -90..90. Relative mode accepts -180..180 or 0..360; negative moves left and positive moves right, and values above 180 map to the equivalent negative angle."
                         }
                     }
                 },
                 HeadNodRequest: {
                     type: "object",
-                    required: ["angle"],
+                    required: ["mode", "angle"],
                     properties: {
-                        direction: {
+                        mode: {
                             type: "string",
-                            enum: ["up", "down"],
-                            description: "Optional. Omit for absolute vertical movement. Send `up` or `down` for relative movement."
+                            enum: ["absolute", "relative"],
+                            default: "relative",
+                            description: "Selects whether the signed angle is a target position or a displacement."
                         },
                         angle: {
                             type: "integer",
                             default: 0,
-                            minimum: -13,
+                            minimum: -25,
                             maximum: 25,
-                            description: "Absolute movement uses centered -13..10. Relative up/down movement uses 0..25."
+                            description: "Absolute mode uses centered -13..10. Relative mode uses -25..25; negative moves down and positive moves up."
                         }
                     }
                 },
@@ -1541,24 +1558,25 @@
                 },
                 RobotTurnRequest: {
                     type: "object",
-                    required: ["direction", "angle"],
+                    required: ["angle"],
                     properties: {
-                        direction: {
-                            type: "string",
-                            enum: ["left", "right"],
-                            default: "left"
-                        },
                         angle: {
                             type: "integer",
-                            description: "Relative turn angle in degrees.",
-                            default: 90,
-                            minimum: 1
+                            description: "Signed relative turn angle in degrees. Negative turns left and positive turns right.",
+                            default: -90,
+                            minimum: -360,
+                            maximum: 360
                         },
                         speed: {
                             type: "integer",
                             default: 5,
                             minimum: 1,
                             maximum: 10
+                        },
+                        nowait: {
+                            type: "boolean",
+                            default: false,
+                            description: "Execute immediately and interrupt the current wheel motion."
                         }
                     }
                 },
