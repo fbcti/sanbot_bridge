@@ -6,6 +6,7 @@ package com.fbcti.sanbot.bridge.app;
 
 import android.os.Bundle;
 import android.support.annotation.NonNull;
+import android.support.annotation.Nullable;
 import android.support.v7.app.AppCompatActivity;
 import android.view.MenuItem;
 import android.widget.Button;
@@ -225,6 +226,7 @@ public class BridgeSettingsActivity extends AppCompatActivity
      * Returns persistent bridge settings, falling back to defaults if the configuration file is
      * absent or invalid.
      */
+    @NonNull
     private BridgeConfig getCurrentBridgeSettings()
     {
         BridgeConfig settings = new BridgeConfig(this);
@@ -260,7 +262,7 @@ public class BridgeSettingsActivity extends AppCompatActivity
      *
      * @param   config          configuration settings to display
      */
-    private void setConfigControls(BridgeConfig config)
+    private void setConfigControls(@NonNull BridgeConfig config)
     {
         setRobotName(config.getRobotName(), false);
         setHttpPort(config.getHttpPort(), false);
@@ -364,6 +366,7 @@ public class BridgeSettingsActivity extends AppCompatActivity
      *
      * @return  friendly robot name, or @c null if control contains an invalid value
      */
+    @Nullable
     private String getRobotName()
     {
         String robotName = robotNameEditText.getText().toString().trim();
@@ -382,6 +385,7 @@ public class BridgeSettingsActivity extends AppCompatActivity
      *
      * @return  HTTP port, or @c null if control contains an invalid value
      */
+    @Nullable
     private Integer getHttpPort()
     {
         String s = httpPortEditText.getText().toString().trim();
@@ -402,6 +406,7 @@ public class BridgeSettingsActivity extends AppCompatActivity
      *
      * @return  API authorization key, or @c null if control contains an invalid value
      */
+    @Nullable
     private String getApiKey()
     {
         String apiKey = apiKeyEditText.getText().toString().trim();

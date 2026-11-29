@@ -79,13 +79,14 @@ import java.util.concurrent.atomic.AtomicReference;
  * robot a special emulator release of the application can be build that does not call any method
  * implemented by the Sanbot SDK.
  *
- * @version     1.0.006
- * @date        24 Oct 2026
+ * @version     1.0.007
+ * @date        17 Nov 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: version number added to title bar
+ * - NEW: added icon and menu option linked to activity for configuring external modules (1.0.007)
+ * - NEW: version number added to title bar (1.0.006)
  */
 public class BridgeMainActivity extends BindBaseActivity
 {
@@ -376,12 +377,17 @@ public class BridgeMainActivity extends BindBaseActivity
      * @return  @c true for handled events, return value of default handler for other events
      */
     @Override
-    public boolean onOptionsItemSelected(MenuItem item)
+    public boolean onOptionsItemSelected(@NonNull MenuItem item)
     {
         int itemId = item.getItemId();
-        if (itemId == R.id.action_settings)
+        if ((itemId == R.id.action_settings) || (itemId == R.id.action_settings_menu))
         {
             openSettings();
+            return true;
+        }
+        if ((itemId == R.id.action_modules) || (itemId == R.id.action_modules_menu))
+        {
+            openModules();
             return true;
         }
         if (itemId == R.id.action_restart_service)
@@ -543,6 +549,17 @@ public class BridgeMainActivity extends BindBaseActivity
     private void openSettings()
     {
         startActivity(new Intent(this, BridgeSettingsActivity.class));
+    }
+
+    /**
+     * Opens the external module configuration activity.
+     *
+     * This method is called if the user selects the @e External @e Modules menu option. It starts
+     * the activity used to add, delete, and configure external modules.
+     */
+    private void openModules()
+    {
+        startActivity(new Intent(this, BridgeModulesActivity.class));
     }
 
     /**
@@ -888,7 +905,8 @@ public class BridgeMainActivity extends BindBaseActivity
      *
      * @return  downsampled bitmap, or @c null on failure
      */
-    private Bitmap decodeScreenImage(File imageFile)
+    @Nullable
+    private Bitmap decodeScreenImage(@NonNull File imageFile)
     {
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         int targetWidth = Math.max(1, metrics.widthPixels);
@@ -917,7 +935,7 @@ public class BridgeMainActivity extends BindBaseActivity
      *
      * @return  bitmap sample size
      */
-    private int calculateBitmapSampleSize(BitmapFactory.Options options, int targetWidth, int targetHeight)
+    private int calculateBitmapSampleSize(@NonNull BitmapFactory.Options options, int targetWidth, int targetHeight)
     {
         int sampleSize = 1;
         int imageWidth = options.outWidth;

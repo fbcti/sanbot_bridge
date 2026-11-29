@@ -12,12 +12,13 @@ import java.util.Set;
 /**
  * Defines shared bridge service transport protocol constants.
  *
- * @version     1.0.006
- * @date        20 Oct 2026
+ * @version     1.0.007
+ * @date        16 Nov 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - NEW: @e external module added (1.1.007)
  * - NEW: added function to check if a module is an internal module (1.1.006)
  * - NEW: added definitions for client identity and authorization level (1.1.006)
  * - NEW: added event signaling motion has stopped (1.1.003)
@@ -102,12 +103,12 @@ public final class BridgeProtocol
     public static final String MODULE_AUDIO = "audio";
     public static final String MODULE_VIDEO = "video";
     public static final String MODULE_SCREEN = "screen";
+    public static final String MODULE_EXTERNAL = "external";
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // DEFINITIONS FOR ROBOT ACTIONS
     ////////////////////////////////////////////////////////////////////////////////////////////////
     public static final String ACTION_AUTHORIZE = "authorize";
-    public static final String ACTION_OPENAPI = "openapi";
     public static final String ACTION_START = "start";
     public static final String ACTION_STOP = "stop";
     public static final String ACTION_SET = "set";
@@ -262,7 +263,8 @@ public final class BridgeProtocol
             MODULE_SENSOR,
             MODULE_AUDIO,
             MODULE_VIDEO,
-            MODULE_SCREEN
+            MODULE_SCREEN,
+            MODULE_EXTERNAL
         )));
 
     /***********************************************************************************************

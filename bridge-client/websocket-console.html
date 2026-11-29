@@ -668,7 +668,6 @@
 
                             <select id="templatePicker">
                                 <option value="">Choose a template</option>
-                                <option value="openapi">info:bridge:openapi</option>
                                 <option value="status">info:bridge:status</option>
                                 <option value="config">info:bridge:config</option>
                                 <option value="robot-orientation-status">info:sensor:orientation</option>
@@ -678,6 +677,7 @@
                                 <option value="speech-features">info:speech:features</option>
                                 <option value="speech-status">info:speech:status</option>
                                 <option value="battery-status">info:battery:status</option>
+                                <option value="external-modules">info:external:modules</option>
                                 <option value="flow-list">info:flow:list</option>
                                 <option value="sensor-read">query:led:whitelight</option>
                                 <option value="robot-move">command:robot:move</option>
@@ -725,6 +725,8 @@
                                 <option value="speech-stop">command:speech:stop</option>
                                 <option value="battery-config">command:battery:config</option>
                                 <option value="battery-charge">command:battery:charge</option>
+                                <option value="external-start">command:external:start</option>
+                                <option value="external-stop">command:external:stop</option>
                                 <option value="flow-push">command:flow:push</option>
                                 <option value="flow-pull">command:flow:pull</option>
                                 <option value="flow-start">command:flow:start</option>
@@ -764,10 +766,6 @@
                         <button class="template-btn" data-template="status">
                             <strong>Bridge: Status</strong>
                             <span>Public status command that helps validate the socket is working.</span>
-                        </button>
-                        <button class="template-btn" data-template="openapi">
-                            <strong>Bridge: OpenAPI</strong>
-                            <span>Read the compact API metadata exposed by <code>info:bridge:openapi</code>.</span>
                         </button>
                         <button class="template-btn" data-template="speech-features">
                             <strong>Speech: Features</strong>
@@ -910,7 +908,7 @@
                         <li>Authorization levels are <code>full</code>, <code>module</code>, and <code>read</code>.</li>
                         <li>Only <code>full</code> is exclusive. Module access requires <code>data.uses</code> and permits commands only for that module. If full access is occupied, a request with <code>uses</code> falls back to module access; otherwise it falls back to read access.</li>
                         <li>Commands should include <code>id</code>, <code>type: "command"</code>, <code>module</code>, <code>action</code>, and a <code>data</code> object.</li>
-                        <li>Read-access requests use <code>type: "info"</code>; handler-backed requests cover bridge OpenAPI/status, sensor orientation/infrared, camera features, audio volume, speech features/status, and battery status.</li>
+                        <li>Read-access requests use <code>type: "info"</code>; handler-backed requests cover bridge status, sensor orientation/infrared, camera features, audio volume, speech features/status, and battery status.</li>
                         <li>Responses mirror the request id and include <code>type: "response"</code>, numeric HTTP-like <code>code</code>, and <code>message</code>. Successful handler requests use codes in the <code>2xx</code> range, usually <code>200</code>.</li>
                         <li>Push events arrive with <code>type: "event"</code>, plus <code>module</code>, <code>event</code>, and <code>data</code>.</li>
                         <li>Head touch callbacks are surfaced as <code>module: "head"</code> with the touch <code>sensorId</code> inside <code>data</code>.</li>
@@ -945,7 +943,6 @@
 
     const templates = {
         authorize: { id: 'req-1', type: 'command', module: 'bridge', action: 'authorize', data: { key: 'sanbot-bridge', client: 'websocket-console', level: 'full' } },
-        openapi: { id: 'req-1', type: 'info', module: 'bridge', action: 'openapi', data: {} },
         status: { id: 'req-1', type: 'info', module: 'bridge', action: 'status', data: {} },
         config: { id: 'req-1', type: 'info', module: 'bridge', action: 'config', data: {} },
         'robot-orientation-status': { id: 'req-1', type: 'info', module: 'sensor', action: 'orientation', data: {} },
@@ -955,6 +952,7 @@
         'speech-features': { id: 'req-1', type: 'info', module: 'speech', action: 'features', data: {} },
         'speech-status': { id: 'req-1', type: 'info', module: 'speech', action: 'status', data: {} },
         'battery-status': { id: 'req-1', type: 'info', module: 'battery', action: 'status', data: {} },
+        'external-modules': { id: 'req-1', type: 'info', module: 'external', action: 'modules', data: {} },
         'flow-list': { id: 'req-1', type: 'info', module: 'flow', action: 'list', data: {} },
         'sensor-read': { id: 'req-1', type: 'query', module: 'led', action: 'whitelight', data: { refid: 'head-light-1' } },
         'robot-move': { id: 'req-1', type: 'command', module: 'robot', action: 'move', data: { direction: 'forward', speed: 5, duration: 10 } },
@@ -1002,6 +1000,8 @@
         'speech-stop': { id: 'req-1', type: 'command', module: 'speech', action: 'stop', data: {} },
         'battery-config': { id: 'req-1', type: 'command', module: 'battery', action: 'config', data: { mode: 'auto', level: 20 } },
         'battery-charge': { id: 'req-1', type: 'command', module: 'battery', action: 'charge', data: { cancel: false } },
+        'external-start': { id: 'req-1', type: 'command', module: 'external', action: 'start', data: { module: 'flow' } },
+        'external-stop': { id: 'req-1', type: 'command', module: 'external', action: 'stop', data: { module: 'flow' } },
         'flow-push': { id: 'req-1', type: 'command', module: 'flow', action: 'push', data: { name: 'demo', flow: { version: 4, builder: { variables: [] }, runtime: { nodes: [{ id: 'start', type: 'input', data: { kind: 'event', nodeType: 'start', name: 'Start' } }], edges: [] } } } },
         'flow-pull': { id: 'req-1', type: 'command', module: 'flow', action: 'pull', data: { name: 'demo' } },
         'flow-start': { id: 'req-1', type: 'command', module: 'flow', action: 'start', data: { name: 'demo' } },

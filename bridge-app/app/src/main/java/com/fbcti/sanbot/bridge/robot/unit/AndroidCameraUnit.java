@@ -69,9 +69,9 @@ import java.util.Map;
  *   @c defined by DEFAULT_MJPEG_QUALITY.
  * - @c mirror: If @c true, mirror image. Default is @c false.
  * - @c flip: If @c true, flip (vertically mirror) image. Default is @c false.
- * = @c width: If set, the image is resized to the new width. If no @c height is specified the
+ * - @c width: If set, the image is resized to the new width. If no @c height is specified the
  *   image is resized keeping the original aspect ratio.
- * = @c height: If set, the image is resized to the new height. If no @c width is specified the
+ * - @c height: If set, the image is resized to the new height. If no @c width is specified the
  *   image is resized keeping the original aspect ratio.
  *
  * The Android camera returns still images as @e JPEG images. If the @c format parameters specifies

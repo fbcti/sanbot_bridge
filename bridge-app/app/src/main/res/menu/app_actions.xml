@@ -14,6 +14,23 @@
         app:showAsAction="always" />
 
     <item
+        android:id="@+id/action_settings_menu"
+        android:title="@string/menu_configuration"
+        android:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_modules"
+        android:icon="@drawable/ic_menu_modules"
+        android:title="@string/menu_modules"
+        android:showAsAction="always"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_modules_menu"
+        android:title="@string/menu_modules"
+        android:showAsAction="never" />
+
+    <item
         android:id="@+id/action_stop_bridge"
         android:title="@string/menu_stop_bridge"
         android:showAsAction="never" />

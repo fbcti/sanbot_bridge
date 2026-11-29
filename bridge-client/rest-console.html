@@ -967,10 +967,9 @@
         };
 
         // Info requests, in the same order as handleInfoRequest().
-        addInfo("bridge", "openapi", "Get the available OpenAPI endpoints");
         addInfo("bridge", "status", "Get bridge unit status", [queryParameter("unit", {
             type: "string",
-            enum: ["bridge", "system", "motion", "led", "face", "sensor", "camera", "audio", "tts", "asr"]
+            enum: ["bridge", "system", "motion", "led", "face", "sensor", "camera", "audio", "tts", "asr", "external"]
         }, "Optional unit. Omit it to return all units.")]);
         addInfo("bridge", "config", "Get bridge configuration");
         addInfo("sensor", "orientation", "Get cached orientation data");
@@ -980,6 +979,7 @@
         addInfo("speech", "features", "Get speech features");
         addInfo("speech", "status", "Get speech status");
         addInfo("battery", "status", "Get battery status");
+        addInfo("external", "modules", "Get configured external module status");
         addInfo("flow", "list", "Get available flows");
 
         // Query requests, in the same order as handleQueryRequest().
@@ -1091,6 +1091,14 @@
                 default: false
             }
         }));
+        const externalModule = {
+            type: "string", minLength: 1,
+            description: "Provided module name from modules.json."
+        };
+        addPost("command", "external", "start", "Start an external module",
+            object({ module: externalModule }, ["module"]), true);
+        addPost("command", "external", "stop", "Stop an external module",
+            object({ module: externalModule }, ["module"]), true);
         const flowName = {
             type: "string", pattern: "^[a-zA-Z0-9_@-]+$",
             description: "Flow name without the .srf suffix."

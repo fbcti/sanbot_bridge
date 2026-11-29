@@ -74,6 +74,7 @@ public abstract class BridgeTransport
         /** Routes media request to bridge service. */
         MediaResponse routeMediaRequest(BridgeRequest request);
 
+        /** Routes stream request to bridge service. */
         void routeStreamRequest(OutputStream outputStream, Socket socket, BridgeRequest request);
 
         /** Checks if the specified API key is valid. */

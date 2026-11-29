@@ -22,7 +22,13 @@ Every WebSocket client must authorize before using Bridge. The authorization `le
 
 The `provides` and `uses` fields have separate meanings. `provides` registers an external module implemented by the client, making that connection the destination for requests to the module and the only connection allowed to publish its responses and events. Only one active connection ma provide a given module. `uses` grants module-scoped command access without registering the client as a provider, so multiple clients may use the same module.
 
-Client-provided external modules may define their own requests and events. Bridge relays these requests and events addressed to a registered external module to its provider unchanged.
+Client-provided external modules may define their own requests and events. When Bridge forwards a request to a registered module, it supplies a correlation ID for the module to echo in its reply.
+
+An external module's response must include `type: "response"`, the forwarded `id`, a nonblank
+`module` and `action`, an integer `code`, and a string `message`. The `data` field is optional.
+Bridge accepts the reply from the expected WebSocket session only when its module matches the pending
+request. The final reply uses the original caller's ID and the action supplied by the module. Bridge
+ignores incomplete replies and keeps waiting for a valid response until the request times out.
 
 When `full` access is unavailable, Bridge falls back to `module` access. An explicit `uses` value is used as its scope; otherwise the provided module is used. The `provides` registration is retained during this fallback. If neither `uses` nor `provides` is present, Bridge falls back to `read`.
 
@@ -125,8 +131,10 @@ Response codes use HTTP-like values: `200` for success, `400` for malformed inpu
 
 Info requests are synchronous; the result object contains the actual response data.
 
-### info:bridge:openapi
-Requests the robot to return a list of available OpenAPI endpoints. The payload for this request is empty.
+### OpenAPI document
+
+`GET http://<robot-ip>:8088/openapi` returns a Swagger/OpenAPI 2.0 document describing the REST
+interface. The document is returned directly as the JSON root for import into tools such as SoapUI.
 
 ### info:bridge:status
 Requests the robot to return the status for one or more bridge units. The payload for this request is
@@ -146,6 +154,7 @@ Supported values of `unit` are:
   - `audio`
   - `tts`
   - `asr`
+  - `external`
 
 If one or more units are specified, only status information for those units is returned. If no unit is specified, status information for all units is returned. Unit names are trimmed and converted to lowercase. Invalid entries are ignored.
 
@@ -472,6 +481,15 @@ An example of the response data for this request is
   }
 }
 ```
+
+### info:external:modules
+Requests the Bridge to return the configured external modules and their current status. The payload
+for this request is empty.
+
+The result is keyed by the provided module name. Each module includes its `autoStart` setting and
+current observed status. A module is only reported as connected after its client has connected,
+authorized, and registered that provided module with Bridge.
+
 ## Query requests
 
 Query requests are asynchronous, the result object only specifies if the query was successfully submitted, not the actual response data.
@@ -965,6 +983,33 @@ Instructs the robot to start moving or cancel moving to the charging pile. The p
 }
 ```
 If `cancel` is omitted, the robot moves to the charging pile. If `cancel` is `true`, that movement is cancelled; if it is `false`, no cancellation is requested. The value may also be supplied as a number (`1`/`0`) or string (`"true"`/`"false"`, `"1"`/`"0"`).
+
+### command:external:start
+Requests Bridge to start the external module identified by its configured ID.
+
+The `command:external:*` lifecycle commands apply only to clients installed as Android services on
+the same device as Bridge and registered in Bridge's external module registry (`modules.json`).
+WebSocket registration through `provides` enables request routing to a connected client.
+
+Example payload for the Flow Runner module:
+
+```json
+{
+  "module": "flowrunner"
+}
+```
+
+The mandatory `module` property must match the entry's `id` in `modules.json`.
+
+### command:external:stop
+Requests Bridge to stop the local Android service for the external module identified by its
+configured ID. The payload has the same mandatory `module` property as `command:external:start`:
+
+```json
+{
+  "module": "flowrunner"
+}
+```
 
 ### Script file format
 

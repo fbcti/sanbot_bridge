@@ -33,6 +33,7 @@ import com.fbcti.sanbot.bridge.robot.unit.AndroidSystemUnit;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidTtsUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeAudioUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeCameraUnit;
+import com.fbcti.sanbot.bridge.robot.unit.ExternalModulesUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeTtsUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeUnit;
 import com.fbcti.sanbot.bridge.robot.unit.SanbotVideoUnit;
@@ -98,13 +99,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the bridge application, creates and initialized the HTTP server, keeps the main activity window
  * visible, and owns the traffic log.
  *
- * @version     1.0.006
- * @date        21 Oct 2026
+ * @version     1.0.007
+ * @date        17 Nov 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: Replaced @e script functionality by generic @e external module functionality (1.0.006)
+ * - CHANGE: OpenAPI data request is now handled drectly by RestTransport class (1.1.007)
+ * - NEW: added ExternalModulesUnit for managing external modules (1.1.007)
+ * - NEW: replaced @e script functionality by generic @e external module functionality (1.0.006)
  * - CHANGE: Zigbee functionality moved to SanbotZigbeeUnit (1.0.003)
  */
 public class BridgeService extends BindBaseService
@@ -233,6 +236,9 @@ public class BridgeService extends BindBaseService
 
     /** Instance of class managing Sanbot SDK Zigbee operations. */
     private SanbotZigbeeUnit sanbotZigbeeUnit;
+
+    /** Instance of class managing external modules. */
+    private ExternalModulesUnit externalModulesUnit;
 
     /**
      * @name    Event Listeners / Callback Hosts
@@ -392,6 +398,8 @@ public class BridgeService extends BindBaseService
         sanbotAsrUnit = null;
         shutdownBridgeUnit(sanbotZigbeeUnit);
         sanbotZigbeeUnit = null;
+        shutdownBridgeUnit(externalModulesUnit);
+        externalModulesUnit = null;
 
         // Shut down camera managers.
         if (androidCameraManager != null) androidCameraManager.shutdown();
@@ -467,20 +475,6 @@ public class BridgeService extends BindBaseService
      */
 
     /**
-     * Returns OpenAPI information.
-     *
-     * The buildOpenAPI() method is called to collect the requested OpenAPI data.
-     *
-     * @return  DataResult instance containing OpenAPI data
-     *
-     * The @c result property in the operation result object contains the collected information.
-     */
-    synchronized DataResult getOpenApiData()
-    {
-        return DataResult.success(buildOpenApiData());
-    }
-
-    /**
      * Returns bridge application status data.
      *
      * The methods matching the units in the specified list to collect the requested status data.
@@ -498,6 +492,7 @@ public class BridgeService extends BindBaseService
      * - @c audio
      * - @c tts
      * - @c asr
+     * - @c external
      *
      * If @p units is an empty list, the buildFullStatusData() method is called to collect and
      * return all available status data.
@@ -521,6 +516,7 @@ public class BridgeService extends BindBaseService
             units.add("audio");
             units.add("tts");
             units.add("asr");
+            units.add("external");
         }
         return DataResult.execution(true, buildStatusData(units));
     }
@@ -537,20 +533,6 @@ public class BridgeService extends BindBaseService
         String configJson = config.get();
         if (configJson != null) return DataResult.success(configJson);
         else return DataResult.notavailable("configuration file");
-    }
-
-    /**
-     * Returns information on external modules.
-     *
-     * @return  DataResult instance containing external modules information
-     *
-     * The @c result property in the operation result object contains the collected information.
-     * 
-     * @todo    23/10/2026 - Implement functionality. 
-     */
-    synchronized DataResult getModuleData()
-    {
-        return DataResult.execution(true, null);
     }
 
     /**
@@ -804,79 +786,6 @@ public class BridgeService extends BindBaseService
      */
 
     /**
-     * Builds a data map containing information on the REST API provided by the bridge service
-     *
-     * The relevant OpenAPI data items are collected and returned in a data map.
-     *
-     * @return  instance of Java @c Map class containing OpenAPI data
-     */
-    @NonNull
-    private Map<String, Object> buildOpenApiData()
-    {
-        Map<String, Object> data = MapUtils.createMap();
-        data.put("ipAddress", getLocalIpAddress());
-        data.put("httpPort", config.getHttpPort());
-        data.put("auth", "Send the configured API key in the X-API-Key header");
-        data.put("examples", new String[]{
-            "GET /v1/info/bridge/openapi",
-            "GET /v1/info/bridge/status",
-            "GET /v1/info/bridge/status?unit=system.camera",
-            "GET /v1/info/bridge/modules",
-            "GET /v1/info/sensor/status",
-            "GET /v1/info/sensor/orientation",
-            "GET /v1/info/sensor/infrared",
-            "GET /v1/info/camera/features",
-            "GET /v1/info/camera/status",
-            "GET /v1/info/audio/volume",
-            "GET /v1/info/audio/status",
-            "GET /v1/info/speech/features",
-            "GET /v1/info/speech/status",
-            "POST /v1/query/list/whitelight {\"refid\":\"req12345\"}",
-            "POST /v1/command/robot/move {\"direction\":\"forward\",\"speed\":5,\"duration\":10}",
-            "POST /v1/command/robot/walk {\"distance\":50,\"speed\":5}",
-            "POST /v1/command/robot/turn {\"direction\":\"left\",\"angle\":90,\"speed\":5}",
-            "POST /v1/command/robot/stop {}",
-            "POST /v1/command/robot/modular {\"mode\":\"charge\", \"enable\":true}",
-            "POST /v1/command/head/move {\"direction\":\"right_up\",\"angle\":10}",
-            "POST /v1/command/head/turn {\"direction\":\"left\",\"angle\":15}",
-            "POST /v1/command/head/nod {\"direction\":\"up\",\"angle\":10}",
-            "POST /v1/command/head/reset {}",
-            "POST /v1/command/head/stop {}",
-            "POST /v1/command/head/center {}",
-            "POST /v1/command/head/whitelight {\"on\":true,\"brightness\":3}",
-            "POST /v1/command/head/led {\"side\":\"left\",\"color\":\"blue\"}",
-            "POST /v1/command/arms/move {\"side\":\"both\",\"direction\":\"up\",\"angle\":45,\"speed\":5}",
-            "POST /v1/command/arms/stop {\"part\":\"both\"}",
-            "POST /v1/command/arms/reset {\"part\":\"both\"}",
-            "POST /v1/command/arms/led {\"side\":\"left\",\"color\":\"blue\",\"flicker\":0,\"random\":0}",
-            "POST /v1/command/leds/set {\"part\":\"all\",\"color\":\"blue\",\"flicker\":0,\"random\":0}",
-            "POST /v1/command/face/emotion {\"emotion\":\"SMILE\",\"refresh\":4}",
-            "POST /v1/command/sensor/config {\"pir\":true,\"obstacle\":true,\"touch\":true,\"infrared\":{\"enable\":true,\"update\":1000,\"sensitivity\":90},\"voicelocate\":true,\"orientation\":false}",
-            "POST /v1/command/camera/config {\"camera\":\"sanbot\",\"key1\":\"value1\",\"key2\":\"value2\",\"key3\":\"value3\"}",
-            "POST /v1/command/camera/snapshot {\"camera\":\"sanbot\",\"key1\":\"value1\",\"key2\":\"value2\",\"key3\":\"value3\"}",
-            "POST /v1/command/camera/picture {\"camera\":\"sanbot\",\"key1\":\"value1\",\"key2\":\"value2\",\"key3\":\"value3\"}",
-            "POST /v1/command/camera/face {\"index\":0,\"key1\":\"value1\",\"key2\":\"value2\",\"key3\":\"value3\"}",
-            "POST /v1/command/audio/volume {\"music\":50}",
-            "POST /v1/command/audio/play {\"url\":\"http://10.30.12.203:8099/test.wav\"}",
-            "POST /v1/command/audio/record {\"length\":5}",
-            "POST /v1/command/audio/stop {}",
-            "POST /v1/command/screen/image {\"filename\":\"welcome.png\"}",
-            "POST /v1/command/speech/config {\"language\":\"nl-NL\",\"speed\":100,\"pitch\":100}",
-            "POST /v1/command/speech/say {\"text\":\"Hello from selected TTS engine\",\"language\":\"en-US\"}",
-            "POST /v1/command/speech/stop {}",
-            "GET /v1/media/camera/image",
-            "GET /v1/media/camera/snapshot",
-            "GET /v1/media/camera/snapshot?camera=head",
-            "GET /v1/media/camera/snapshot?camera=body&warmuptime=3000&exposure=max",
-            "GET /v1/media/camera/picture",
-            "GET /v1/media/camera/snapshot?camera=orbbec",
-            "GET /v1/media/camera/snapshot?camera=android&zoom=50",
-            "GET /v1/stream/camera/video?camera=body&size=m&quality=40&fps=15",
-        });
-        return data;
-    }
-
-    /**
      * Builds a data map containing status data of selected bridge units.
      *
      * The status of a unit is included in the data map only if it is included in the specified
@@ -907,7 +816,8 @@ public class BridgeService extends BindBaseService
         if (units.contains("audio")) data.put("audioUnit", getBridgeAudioUnit().buildStatusData());
         if (units.contains("tts")) data.put("ttsUnitStatus", getBridgeTtsUnit().buildStatusData());
         if (units.contains("asr")) data.put("asrUnitStatus", getSanbotAsrUnit().buildStatusData());
-        if (units.contains("zigbee")) data.put("asrUnitStatus", getSanbotZigbeeUnit().buildStatusData());
+        if (units.contains("zigbee")) data.put("zigbeeUnitStatus", getSanbotZigbeeUnit().buildStatusData());
+        if (units.contains("external")) data.put("externalModulesUnitStatus", getExternalModulesUnit().buildStatusData());
         return data;
     }
 
@@ -1310,13 +1220,26 @@ public class BridgeService extends BindBaseService
     /**
      * Returns existing or new instance of SanbotZigbeeUnit class.
      *
-     * @return  instance of SanbotZigbeeUnit class
+     * @return  instance of ExternalModulesUnit class
      */
     @NonNull
     synchronized SanbotZigbeeUnit getSanbotZigbeeUnit()
     {
         if (sanbotZigbeeUnit == null) sanbotZigbeeUnit = new SanbotZigbeeUnit(config, bridgeEventHost);
         return sanbotZigbeeUnit;
+    }
+
+    /**
+     * Returns existing or new instance of ExternalModulesUnit class.
+     *
+     * @return  instance of ExternalModulesUnit class
+     */
+    @NonNull
+    synchronized ExternalModulesUnit getExternalModulesUnit()
+    {
+        if (externalModulesUnit == null) externalModulesUnit =
+            new ExternalModulesUnit(getApplicationContext(), bridgeEventHost, new BridgeHost());
+        return externalModulesUnit;
     }
 
     /**
@@ -1499,6 +1422,9 @@ public class BridgeService extends BindBaseService
 
         // Initialize Zigbee unit.
         getSanbotZigbeeUnit().init(zigbeeManager);
+
+        // Initialize external modules unit.
+        getExternalModulesUnit().init();
 
         BridgeLog.info(TAG, "All bridge units started...");
     }
@@ -1911,7 +1837,8 @@ public class BridgeService extends BindBaseService
         JsonResponse response = webSocketTransport.sendOutboundRequest(
             request.type, request.module, request.action, request.payload,
             OUTBOUND_REQUEST_TIMEOUT_MS);
-        return JsonResponse.create(request, response.code, response.message, response.data);
+        return JsonResponse.create(request.id, BridgeProtocol.TYPE_RESPONSE, response.module,
+            response.action, response.code, response.message, response.data);
     }
 
     /**
@@ -2389,7 +2316,7 @@ public class BridgeService extends BindBaseService
     }
 
     /**
-     * Implements callback methods for invoked by WebSocketTransport class.
+     * Implements callback methods invoked by WebSocketTransport class.
      *
      * This class implements methods that are called by the WebSocketTransport class to requests to
      * the bridge request handler.
@@ -2468,6 +2395,51 @@ public class BridgeService extends BindBaseService
         public void appendTrafficLog(String message)
         {
             BridgeService.this.appendTrafficLog(message);
+        }
+    }
+
+    /**
+     * Implements callback method invoked by ExternalModulesUnit class.
+     *
+     * This class implements methods that are called by the ExternalModulesUnit class to return
+     * Bridge-owned connection settings and external module connection status.
+     */
+    private final class BridgeHost implements ExternalModulesUnit.BridgeHost
+    {
+        /**
+         * Returns the loopback WebSocket URI used by local external modules.
+         *
+         * @return  local Bridge WebSocket URI
+         */
+        @NonNull
+        @Override
+        public String getBridgeUri()
+        {
+            return "ws://127.0.0.1:" + config.getHttpPort() + WEBSOCKET_PATH;
+        }
+
+        /**
+         * Returns the API key configured for the Bridge service.
+         *
+         * @return  Bridge API key
+         */
+        @Override
+        public String getApiKey()
+        {
+            return config.getApiKey();
+        }
+
+        /**
+         * Returns the external module connection status.
+         *
+         * @param   module      name of module for which to return connection status
+         *
+         * @return  @c true if external module is connected, or @c false if not connected
+         */
+        @Override
+        public boolean isConnected(String module)
+        {
+            return webSocketTransport.isExternalModuleConnected(module);
         }
     }
 

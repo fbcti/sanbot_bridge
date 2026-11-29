@@ -108,6 +108,9 @@ From a maintenance perspective, the most important thing to understand is that S
 
 ## Version history
 
+- **1.0.007 (Oct 2026)**
+   - NEW: External module configuration and management added. New messages are `info:external:modules`,
+     `command:external:start` and `command:external:stop`.
 - **1.0.006 (Oct 2026)**
    - CHANGE: `command:robot:turn` now accepts signed angles, and `command:head:turn` and
      `command:head:nod` accept signed angles for relative motion.

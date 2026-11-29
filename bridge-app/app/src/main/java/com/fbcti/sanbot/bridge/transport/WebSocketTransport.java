@@ -49,12 +49,13 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * The sendEvent() method relays events to connected WebSocket clients.
  *
- * @version     1.0.006
- * @date        20 Sep 2026
+ * @version     1.0.007
+ * @date        16 Nov 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - NEW: added method to check if external module is connected (1.1.007)
  * - NEW: added module-specific authorization (1.1.006)
  */
 public final class WebSocketTransport extends BridgeTransport
@@ -249,6 +250,18 @@ public final class WebSocketTransport extends BridgeTransport
     public boolean isExternalModule(String module)
     {
         return (module != null) && externalModules.contains(module);
+    }
+
+    /**
+     * Checks if an authorized client currently provides the specified external module.
+     *
+     * @param   module      name of module for which to connected connection status
+     *
+     * @return  @c true if external module is connceted, or @c false if not connected
+     */
+    public boolean isExternalModuleConnected(String module)
+    {
+        return (module != null) && (getTargetSession(module) != null);
     }
 
     /**
@@ -683,7 +696,7 @@ public final class WebSocketTransport extends BridgeTransport
      */
     private void handleExternalModuleResponse(WebSocketSession wsSession, JsonObject message)
     {
-        String id = JsonUtils.getString(message, BridgeProtocol.FIELD_ID);
+        String id = getResponseString(message, BridgeProtocol.FIELD_ID);
         if (StringUtils.isBlank(id))
         {
             BridgeLog.debug(TAG, "Ignoring outbound response without request id");
@@ -704,15 +717,36 @@ public final class WebSocketTransport extends BridgeTransport
             return;
         }
 
-        // Copy response data to pending request object. Use the pending request identity rather
-        // than trusting the module and action echoed by the external client.
-        int code = JsonUtils.getInteger(message, "code", BridgeResponse.CODE_INTERNAL_SERVER_ERROR);
-        String msg = JsonUtils.getString(message, BridgeProtocol.FIELD_MESSAGE);
-        JsonElement data = JsonUtils.getElement(message, BridgeProtocol.FIELD_DATA);
-        pending.response = JsonResponse.create(id, BridgeProtocol.TYPE_RESPONSE, pending.module, pending.action, code, msg, data);
+        String module = getResponseString(message, BridgeProtocol.FIELD_MODULE);
+        if (pending.module.equals(module) == false)
+        {
+            BridgeLog.debug(TAG, "Ignoring outbound response with missing or mismatched module " + id);
+            return;
+        }
 
-        // Release latch.
+        String action = getResponseString(message, BridgeProtocol.FIELD_ACTION);
+        String responseMessage = getResponseString(message, BridgeProtocol.FIELD_MESSAGE);
+        JsonElement codeValue = message.get("code");
+        Integer code = ((codeValue != null) && codeValue.isJsonPrimitive() && codeValue.getAsJsonPrimitive().isNumber())
+            ? JsonUtils.toInteger(codeValue, null) : null;
+        if (StringUtils.isBlank(action) || (responseMessage == null) || (code == null))
+        {
+            BridgeLog.debug(TAG, "Ignoring incomplete outbound response " + id);
+            return;
+        }
+
+        JsonElement data = JsonUtils.getElement(message, BridgeProtocol.FIELD_DATA);
+        pending.response = JsonResponse.create(id, BridgeProtocol.TYPE_RESPONSE, module, action, code, responseMessage, data);
         pending.completed.countDown();
+    }
+
+    /** Reads a response field only when it contains a JSON string. */
+    @Nullable
+    private static String getResponseString(JsonObject response, String field)
+    {
+        JsonElement value = response.get(field);
+        return ((value != null) && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString())
+            ? value.getAsString() : null;
     }
 
     /**

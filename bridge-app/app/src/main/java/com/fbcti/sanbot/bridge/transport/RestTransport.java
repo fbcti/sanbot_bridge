@@ -6,6 +6,7 @@ package com.fbcti.sanbot.bridge.transport;
 
 import android.support.annotation.NonNull;
 
+import com.fbcti.sanbot.bridge.BuildConfig;
 import com.fbcti.sanbot.bridge.util.JsonUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
 import com.google.gson.JsonArray;
@@ -27,17 +28,19 @@ import java.util.Map;
 /**
  * Handles REST traffic for the bridge server.
  *
- * The handleMessage() method handle an incoming REST request. The request can be a regular bridge
- * request (@e info, @e query or @e command) that returns a JsonResponse instance, a short-lived
- * media requests that returns a MediaResponse instance, or a stream media request that does not
- * return any data but opens a video or audio stream. The handleMessage() method converts the 
- * request into a protocol-neutral @c BridgeRequest, and delegates routing to the implementation of 
- * the BridgeTransport.AudioManagerHost interface.
+ * The handleMessage() method handle an incoming REST request. The request can be a a request to
+ * return OpenAPI data for the interface, a regular bridge request (@e info, @e query or @e command)
+ * that returns a JsonResponse instance, a short-lived media requests that returns a MediaResponse
+ * instance, or a stream media request that does not return any data but opens a video or audio
+ * stream. The handleMessage() method converts the request into a protocol-neutral @c BridgeRequest,
+ * and delegates routing to the implementation of the BridgeTransport.AudioManagerHost interface.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.0.007
+ * @date        18 Nov 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * - NEW: direct @e /openapi endpoint for returning OpenAPI document added.
  */
 public final class RestTransport extends BridgeTransport
 {
@@ -52,7 +55,7 @@ public final class RestTransport extends BridgeTransport
      *
      * @param   host            callback host to which to publish bridge transport events
      */
-    public RestTransport(Host host)
+    public RestTransport(BridgeTransport.Host host)
     {
         super(host);
     }
@@ -96,6 +99,13 @@ public final class RestTransport extends BridgeTransport
             if ("OPTIONS".equals(httpRequest.method))
             {
                 handlePreflightRequest(outputStream, httpRequest, logPrefix);
+                return;
+            }
+
+            // Handle request for OpenAPI data.
+            if (("GET".equals(httpRequest.method)) && ("/openapi".equals(normalizePath(httpRequest.path))))
+            {
+                handleOpenApiRequest(outputStream, httpRequest, logPrefix);
                 return;
             }
 
@@ -169,9 +179,9 @@ public final class RestTransport extends BridgeTransport
     private void handleEmptyRequest(OutputStream outputStream, String logPrefix) throws IOException
     {
         host.appendTrafficLog(logPrefix + "IN  <no data>");
-        JsonResponse jsonResponse = JsonResponse.badRequest(null, "could not read request data");
-        writeResponse(outputStream, jsonResponse);
-        host.appendTrafficLog(logPrefix + "OUT " + jsonResponse.code);
+        JsonResponse response = JsonResponse.badRequest(null, "could not read request data");
+        writeResponse(outputStream, response.code, response.toString());
+        host.appendTrafficLog(logPrefix + "OUT " + response.code);
     }
 
     /**
@@ -208,12 +218,12 @@ public final class RestTransport extends BridgeTransport
     private void handleInvalidRequest(OutputStream outputStream, HttpRequest httpRequest, RestPath restPath, String logPrefix) throws IOException
     {
         host.appendTrafficLog(logPrefix + "IN  " + summarizeRequest(httpRequest));
-        JsonResponse jsonResponse = JsonResponse.create(httpRequest.id,
+        JsonResponse response = JsonResponse.create(httpRequest.id,
             (restPath != null) ? restPath.type : null,
             (restPath != null) ? restPath.module : null,
             (restPath != null) ? restPath.action : null, JsonResponse.CODE_NOT_FOUND, "unsupported API version");
-        writeResponse(outputStream, jsonResponse);
-        host.appendTrafficLog(logPrefix + "OUT " + jsonResponse.code);
+        writeResponse(outputStream, response.code, response.toString());
+        host.appendTrafficLog(logPrefix + "OUT " + response.code);
     }
 
     /**
@@ -232,10 +242,10 @@ public final class RestTransport extends BridgeTransport
     private void handleUnauthorizedRequest(OutputStream outputStream, HttpRequest httpRequest, @NonNull RestPath restPath, String logPrefix) throws IOException
     {
         host.appendTrafficLog(logPrefix + "IN  " + summarizeRequest(httpRequest));
-        JsonResponse jsonResponse = JsonResponse.create(httpRequest.id,
+        JsonResponse response = JsonResponse.create(httpRequest.id,
             restPath.type, restPath.module, restPath.action, BridgeResponse.CODE_UNAUTHORIZED, "Missing or invalid X-API-Key header", null);
-        writeResponse(outputStream, jsonResponse);
-        host.appendTrafficLog(logPrefix + "OUT " + summarizeResponse(httpRequest, jsonResponse));
+        writeResponse(outputStream, response.code, response.toString());
+        host.appendTrafficLog(logPrefix + "OUT " + summarizeResponse(httpRequest, response));
     }
 
     /**
@@ -299,6 +309,26 @@ public final class RestTransport extends BridgeTransport
     }
 
     /**
+     * Handles a request for OpenAPI data.
+     *
+     * The OpenAPI data is created by the OpenApiBuilder class, and the data is written as a JSON
+     * document without the bridge response envelope.
+     *
+     * @param   outputStream    output stream assigned to write response data to
+     * @param   httpRequest     HTTP request data
+     * @param   logPrefix       prefix for transport log messages
+     */
+    private void handleOpenApiRequest(OutputStream outputStream, HttpRequest httpRequest, String logPrefix) throws IOException
+    {
+        host.appendTrafficLog(logPrefix + "IN  " + summarizeRequest(httpRequest));
+        String requestHost = httpRequest.httpHeaders.get("host");
+        if (StringUtils.isBlank(requestHost)) requestHost = "localhost";
+        JsonObject document = OpenApiBuilder.build(requestHost, BuildConfig.VERSION_NAME);
+        writeResponse(outputStream, HttpStatus.OK.code, document.toString());
+        host.appendTrafficLog(logPrefix + "OUT " + httpRequest.method + " " + httpRequest.path + " " + HttpStatus.OK.toString());
+    }
+
+    /**
      * Handles a routed REST bridge request.
      *
      * Bridge request handling is delegated to the host, and the response is written to the output
@@ -313,7 +343,7 @@ public final class RestTransport extends BridgeTransport
     {
         host.appendTrafficLog(logPrefix + "IN  " + summarizeRequest(httpRequest));
         JsonResponse response = host.routeBridgeRequest(bridgeRequest);
-        writeResponse(outputStream, response);
+        writeResponse(outputStream, response.code, response.toString());
         host.appendTrafficLog(logPrefix + "OUT " + summarizeResponse(httpRequest, response));
     }
 
@@ -333,7 +363,7 @@ public final class RestTransport extends BridgeTransport
             else
             {
                 JsonResponse response = JsonResponse.create(bridgeRequest, JsonResponse.CODE_INTERNAL_SERVER_ERROR, exception.getClass().getSimpleName());
-                writeResponse(outputStream, response);
+                writeResponse(outputStream, response.code, response.toString());
             }
         }
         catch (IOException ignored)
@@ -343,21 +373,16 @@ public final class RestTransport extends BridgeTransport
     }
 
     /**
-     * Writes a bridge response object to the output stream.
-     *
-     * The bridge response is serialized as JSON and wrapped in an HTTP response with a status code,
-     * CORS headers, content length, and a close-connection marker.
+     * Writes a response to the output stream.
      *
      * @param   outputStream    output stream assigned to write response data to
-     * @param   jsonResponse    bridge response object to be sent
-     *
-     * @throws  IOException if data could not be written
+     * @param   statusCode      HTTP status code
+     * @param   response        JSON string representing response to write
      */
-    private void writeResponse(OutputStream outputStream, @NonNull JsonResponse jsonResponse) throws IOException
+    private void writeResponse(OutputStream outputStream, int statusCode, @NonNull String response) throws IOException
     {
         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8));
-        String response = jsonResponse.toString();
-        writer.write("HTTP/1.1 " + jsonResponse.code + " " + HttpStatus.toText(jsonResponse.code) + "\r\n");
+        writer.write("HTTP/1.1 " + statusCode + " " + HttpStatus.toText(statusCode) + "\r\n");
         for (String s : getCorsHeaders()) writer.write(s + "\r\n");
         writer.write("Content-Type: application/json; charset=utf-8\r\n");
         writer.write("Content-Length: " + response.getBytes(StandardCharsets.UTF_8).length + "\r\n");
@@ -424,9 +449,9 @@ public final class RestTransport extends BridgeTransport
     /**
      * Creates an instance of the RestPath class from the path in the HTTTP request.
      *
-     * Regular REST endpoints use @c /{version}/{type}/{module}/{action}. The public helper paths
-     * @c /status and @c /openapi are accepted as aliases for their bridge info requests before the
-     * generic path parser runs.
+     * Regular REST endpoints use @c /{version}/{type}/{module}/{action}. The public helper path
+     * @c /status is accepted as an alias for its bridge info request before the generic path parser
+     * runs. The standalone @c /openapi endpoint is handled before this parser is called.
      *
      * @param   httpRequest     HTTP request from which to create path object
      *
@@ -440,10 +465,6 @@ public final class RestTransport extends BridgeTransport
         // Treat /status as an alias for info:bridge:status.
         if (("GET".equals(httpRequest.method)) && ("/status".equals(path)))
             return new RestPath(path, "v1", BridgeProtocol.TYPE_INFO, BridgeProtocol.MODULE_BRIDGE, BridgeProtocol.ACTION_SET);
-
-        // Treat /openapi as an alias for info:bridge:openapi.
-        if (("GET".equals(httpRequest.method)) && ("/openapi".equals(path)))
-            return new RestPath(path, "v1", BridgeProtocol.TYPE_INFO, BridgeProtocol.MODULE_BRIDGE, BridgeProtocol.ACTION_OPENAPI);
 
         String[] parts = path.split("/");
         if (parts.length == 4)

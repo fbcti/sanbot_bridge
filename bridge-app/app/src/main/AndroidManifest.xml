@@ -26,7 +26,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".app.BridgeSettingsActivity" />
-
+        <activity android:name=".app.BridgeModulesActivity" />
         <service android:name=".app.BridgeService" android:exported="false" />
     </application>
 </manifest>

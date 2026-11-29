@@ -62,12 +62,16 @@ import java.util.Set;
  * exactly as received. Parameter names handled by this class are therefore case-sensitive and must
  * use the names defined by the Bridge protocol.
  *
- * @version     1.0.006
- * @date        24 Oct 2026
+ * @version     1.0.007
+ * @date        18 Nov 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - CHANGE: removed @e info:bridge:openapi command, use direct @ /openapi URL instead
+ * - NEW: added @e info:external:start and @e info:external:stop requests for satring and stopping
+ *   external modules (1.0.007)
+ * - CHANGE: renamed @e info:bridge:modules request @e info:external:modules (1.0.007)
  * - CHANGE: @e command:robot:turn now requires a signed relative angle (1.0.006)
  * - CHANGE: @e command:head:turn and @e command:head:nod now require a motion mode and signed
  *   angle (1.0.006)
@@ -126,14 +130,10 @@ public final class BridgeRequestHandler
             // Handle 'info:bridge' requests.
             if (BridgeProtocol.MODULE_BRIDGE.equals(request.module))
             {
-                if (BridgeProtocol.ACTION_OPENAPI.equals(request.action))
-                    return infoBridgeOpenApi(request);
                 if (BridgeProtocol.ACTION_STATUS.equals(request.action))
                     return infoBridgeStatus(request);
                 if (BridgeProtocol.ACTION_CONFIG.equals(request.action))
                     return infoBridgeConfig(request);
-                if (BridgeProtocol.ACTION_MODULES.equals(request.action))
-                    return infoBridgeModules(request);
             }
 
             // Handle 'info:sensor' requests.
@@ -173,6 +173,13 @@ public final class BridgeRequestHandler
             {
                 if (BridgeProtocol.ACTION_STATUS.equals(request.action))
                     return infoBatteryStatus(request);
+            }
+
+            // Handle `info:external' requests.
+            if (BridgeProtocol.MODULE_EXTERNAL.equals(request.module))
+            {
+                if (BridgeProtocol.ACTION_MODULES.equals(request.action))
+                    return infoExternalModules(request);
             }
 
             // Request is unsupported.
@@ -384,6 +391,15 @@ public final class BridgeRequestHandler
                     return commandBatteryCharge(request);
             }
 
+            // Handle 'command:external' requests.
+            if (BridgeProtocol.MODULE_EXTERNAL.equals(request.module))
+            {
+                if (BridgeProtocol.ACTION_START.equals(request.action))
+                    return commandExternalStart(request);
+                if (BridgeProtocol.ACTION_STOP.equals(request.action))
+                    return commandExternalStop(request);
+            }
+
             // Request is unsupported.
             return JsonResponse.notFound(request, "unsupported request " + request.toString());
         }
@@ -448,23 +464,6 @@ public final class BridgeRequestHandler
      */
 
     /**
-     * Handles a request to return a list of available OpenAPI endpoints.
-     *
-     * The @e info:bridge:openapi request is forwarded to the bridge service. The payload for the
-     * request is empty.
-     *
-     * @param   request         bridge information request to handle
-     *
-     * @return  JsonResponse instance containing OpenAPI information
-     */
-    @NonNull
-    private JsonResponse infoBridgeOpenApi(@NonNull BridgeRequest request)
-    {
-        // Call bridge service method.
-        return JsonResponse.bridgeResult(request, service.getOpenApiData());
-    }
-
-    /**
      * Handles a request to return the status for one or more bridge units.
      *
      * The @e info:bridge:status request is forwarded to the bridge service. The payload for the
@@ -490,6 +489,7 @@ public final class BridgeRequestHandler
      * - @c audio - current audio unit status
      * - @c tts - current text-to-speech unit status
      * - @c asr - current speech recognition unit status
+     * - @c external - curent external modules unit status
      *
      * If one or more units are specified only status information for those units is returned. If no
      * unit is specified, status information for all unit is returned. Unit names are normalized,
@@ -513,8 +513,7 @@ public final class BridgeRequestHandler
             List<String> normalizedItems = new ArrayList<>();
             for (String item : items)
             {
-                if (StringUtils.isBlank(item) == false)
-                    normalizedItems.add(StringUtils.normalize(item));
+                if (StringUtils.isBlank(item) == false) normalizedItems.add(StringUtils.normalize(item));
             }
             return JsonResponse.bridgeResult(request, service.getStatusData(normalizedItems));
         }
@@ -548,21 +547,6 @@ public final class BridgeRequestHandler
     {
         // Call bridge service method.
         return JsonResponse.bridgeResult(request, service.getConfigData());
-    }
-
-    /**
-     * Handles a request to return external module information.
-     *
-     * The @e info:bridge:modules request is forwarded to the bridge service. The payload for the
-     * request is empty.
-     *
-     * @return  JsonResponse instance containing status information
-     */
-    @NonNull
-    private JsonResponse infoBridgeModules(@NonNull BridgeRequest request)
-    {
-        // Call bridge service method.
-        return JsonResponse.bridgeResult(request, service.getModuleData());
     }
 
     /**
@@ -741,6 +725,21 @@ public final class BridgeRequestHandler
     {
         // Call bridge service method.
         return JsonResponse.bridgeResult(request, service.getBatteryStatusData());
+    }
+
+    /**
+     * Handles a request to return external module information.
+     *
+     * The @e info:external:modules request is forwarded to the bridge service. The payload for the
+     * request is empty.
+     *
+     * @return  JsonResponse instance containing status information
+     */
+    @NonNull
+    private JsonResponse infoExternalModules(@NonNull BridgeRequest request)
+    {
+        // Call bridge service method.
+        return JsonResponse.bridgeResult(request, service.getExternalModulesUnit().getModuleInfo());
     }
 
     /** @} */
@@ -2659,6 +2658,66 @@ public final class BridgeRequestHandler
         // Call motion unit method.
         DataResult result = service.chargeBattery(charge);
         return JsonResponse.bridgeResult(request, result);
+    }
+
+    /**
+     * Handles a request to start an external module.
+     *
+     * The @e command:external:start request is forwarded to the motion unit. The payload for the
+     * request is
+     * @code{.json}
+     * {
+     *      "module": (mandatory) module name
+     * }
+     * @endcode
+     *
+     * @param   request         bridge command request to handle
+     *
+     * @return  JsonResponse instance containing operation result
+     */
+    @NonNull
+    private JsonResponse commandExternalStart(@NonNull BridgeRequest request)
+    {
+        // Get request properties from JSON payload.
+        JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
+        String module = JsonUtils.getString(payload, "module");
+
+        // Validate module property.
+        if ((module == null) || BridgeProtocol.isInternalModule(module))
+            return invalidProperty(request, "module", module);
+
+        // Call external module unit method.
+        return JsonResponse.bridgeResult(request, service.getExternalModulesUnit().startModule(module));
+    }
+
+    /**
+     * Handles a request to stop an external module.
+     *
+     * The @e command:external:start request is forwarded to the motion unit. The payload for the
+     * request is
+     * @code{.json}
+     * {
+     *      "module": (mandatory) module name
+     * }
+     * @endcode
+     *
+     * @param   request         bridge command request to handle
+     *
+     * @return  JsonResponse instance containing operation result
+     */
+    @NonNull
+    private JsonResponse commandExternalStop(@NonNull BridgeRequest request)
+    {
+        // Get request properties from JSON payload.
+        JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
+        String module = JsonUtils.getString(payload, "module");
+
+        // Validate module property.
+        if ((module == null) || BridgeProtocol.isInternalModule(module))
+            return invalidProperty(request, "module", module);
+
+        // Call external module unit method.
+        return JsonResponse.bridgeResult(request, service.getExternalModulesUnit().stopModule(module));
     }
 
     /* @} */

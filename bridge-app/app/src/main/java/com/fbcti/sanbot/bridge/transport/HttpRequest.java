@@ -4,6 +4,8 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
+import android.support.annotation.Nullable;
+
 import com.fbcti.sanbot.bridge.util.StringUtils;
 
 import java.util.Map;
@@ -110,6 +112,7 @@ public final class HttpRequest
      *
      * @return  request id or @c null if no request id is present
      */
+    @Nullable
     private String requestId(Map<String, String> queryParams, Map<String, String> httpHeaders)
     {
         String id = (queryParams != null) ? queryParams.get(BridgeProtocol.FIELD_ID) : null;
