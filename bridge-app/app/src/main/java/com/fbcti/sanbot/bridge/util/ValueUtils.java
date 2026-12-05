@@ -9,10 +9,13 @@ import android.support.annotation.Nullable;
 /**
  * Provides null-tolerant generic value conversion helpers.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.1.1
+ * @date        4 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.1
+ * @changelog
+ * - CHANGE: boolean values now accept aliases @c on and @c off for @c true and @ c false (1.1.1)
  */
 public class ValueUtils
 {
@@ -46,8 +49,8 @@ public class ValueUtils
 
         String text = StringUtils.normalize(String.valueOf(value));
         if (text == null) return null;
-        if (("true".equals(text)) || ("enable".equals(text)) || ("enabled".equals(text)) || ("1".equals(text))) return Boolean.TRUE;
-        if (("false".equals(text)) || ("disable".equals(text)) || ("disabled".equals(text)) || ("0".equals(text))) return Boolean.FALSE;
+        if (("true".equals(text)) || ("enable".equals(text)) || ("enabled".equals(text)) || ("on".equals(text)) || ("1".equals(text))) return Boolean.TRUE;
+        if (("false".equals(text)) || ("disable".equals(text)) || ("disabled".equals(text)) || ("off".equals(text))  || ("0".equals(text))) return Boolean.FALSE;
         return null;
     }
 
