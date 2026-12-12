@@ -9,6 +9,7 @@ import android.support.annotation.NonNull;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.MediaResult;
 import com.fbcti.sanbot.bridge.robot.mapping.SanbotMappings;
+import com.fbcti.sanbot.bridge.robot.media.AudioChannel;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeCameraUnit;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
 import com.fbcti.sanbot.bridge.transport.BridgeRequest;
@@ -35,6 +36,7 @@ import com.sanbot.opensdk.function.beans.wing.RelativeAngleWingMotion;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,23 +64,26 @@ import java.util.Set;
  * exactly as received. Parameter names handled by this class are therefore case-sensitive and must
  * use the names defined by the Bridge protocol.
  *
- * @version     1.0.007
- * @date        18 Nov 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: removed @e info:bridge:openapi command, use direct @ /openapi URL instead
- * - NEW: added @e info:external:start and @e info:external:stop requests for satring and stopping
+ * - code refactor (1.1.001)
+ * - allow volumes of multiple audio channels to be retrieved and set in one command (1.1.001)
+ * - added @e command:audio:mute command to mute/unmute audio channels (1.1.001)
+ * - removed @e info:bridge:openapi command, use direct @ /openapi URL instead (1.0.007)
+ * - added @e info:external:start and @e info:external:stop requests for string and stopping
  *   external modules (1.0.007)
- * - CHANGE: renamed @e info:bridge:modules request @e info:external:modules (1.0.007)
- * - CHANGE: @e command:robot:turn now requires a signed relative angle (1.0.006)
- * - CHANGE: @e command:head:turn and @e command:head:nod now require a motion mode and signed
+ * - renamed @e info:bridge:modules request @e info:external:modules (1.0.007)
+ * - @e command:robot:turn now requires a signed relative angle (1.0.006)
+ * - @e command:head:turn and @e command:head:nod now require a motion mode and signed
  *   angle (1.0.006)
- * - NEW: @e info:bridge:modules request added to external module status (1.0.006)
- * - CHANGE: @e script commands are removed (1.0.006)
- * - NEW: @c nowait parameter added to force motion commands to be executed immediately (1.0.004)
- * - CHANGE: @c moveHeadToAbslutePosition() changed to moveHeadToAbsolutePosition() (1.0.003)
+ * - @e info:bridge:modules request added to external module status (1.0.006)
+ * - @e script commands are removed (1.0.006)
+ * - @c nowait parameter added to force motion commands to be executed immediately (1.0.004)
+ * - @c moveHeadToAbslutePosition() changed to moveHeadToAbsolutePosition() (1.0.003)
  */
 public final class BridgeRequestHandler
 {
@@ -87,12 +92,10 @@ public final class BridgeRequestHandler
      */
     private final BridgeService service;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new BridgeRequestHandler instance.
+     * Creates a new BridgeRequestHandler instance.
      *
      * A reference to the specified BridgeService instance is copied to a member variable.
      *
@@ -108,9 +111,9 @@ public final class BridgeRequestHandler
         this.service = service;
     }
 
-    /***********************************************************************************************
-     * PACKAGE-PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PACKAGE-PRIVATE METHODS ***
 
     /**
      * Generic dispatcher for REST and WebSocket @e info requests.
@@ -118,7 +121,7 @@ public final class BridgeRequestHandler
      * This dispatcher just calls the method matching the @c module and @c action request
      * parameters.
      *
-     * @param   request         bridge information request to handle
+     * @param   request     bridge information request to handle
      *
      * @return  JsonResponse instance containing requested information or error status
      */
@@ -197,7 +200,7 @@ public final class BridgeRequestHandler
      * This dispatcher just calls the method matching the @c module and @c action request
      * parameters.
      *
-     * @param   request         bridge information request to handle
+     * @param   request     bridge information request to handle
      *
      * @return  JsonResponse instance containing requested information or error status
      *
@@ -232,7 +235,7 @@ public final class BridgeRequestHandler
      * This dispatcher just calls the method matching the @c module and @c action request
      * parameters.
      *
-     * @param   request         bridge handleCommandRequest request to handle
+     * @param   request     bridge handleCommandRequest request to handle
      *
      * @return  JsonResponse instance containing command result or error status
      */
@@ -337,6 +340,8 @@ public final class BridgeRequestHandler
             {
                 if (BridgeProtocol.ACTION_VOLUME.equals(request.action))
                     return commandAudioVolume(request);
+                if (BridgeProtocol.ACTION_MUTE.equals(request.action))
+                    return commandAudioMute(request);
                 if (BridgeProtocol.ACTION_PLAY.equals(request.action))
                     return commandAudioPlay(request);
                 if (BridgeProtocol.ACTION_RECORD.equals(request.action))
@@ -415,7 +420,7 @@ public final class BridgeRequestHandler
      * This dispatcher just calls the method matching the @c module and @c action request
      * parameters.
      *
-     * @param   request         bridge media request to handle
+     * @param   request     bridge media request to handle
      *
      * @return  instance of @c MediaResponse class containing media data or error status
      */
@@ -456,9 +461,13 @@ public final class BridgeRequestHandler
             return MediaResponse.internalError(request, e.getClass().getSimpleName());
         }
     }
+    
+    //endregion
+    
+    //region *** PRIVATE METHODS ***
 
     /**
-     * @name Info Request Handlers
+     * @name    Info Request Handlers
      * Info requests are synchronous, the result object contains the actual response data.
      * @{
      */
@@ -489,7 +498,7 @@ public final class BridgeRequestHandler
      * - @c audio - current audio unit status
      * - @c tts - current text-to-speech unit status
      * - @c asr - current speech recognition unit status
-     * - @c external - curent external modules unit status
+     * - @c external - current external modules unit status
      *
      * If one or more units are specified only status information for those units is returned. If no
      * unit is specified, status information for all unit is returned. Unit names are normalized,
@@ -630,39 +639,45 @@ public final class BridgeRequestHandler
     }
 
     /**
-     * Handles a request to return the volume for an Android audio stream.
+     * Handles a request to return the volume for one or more audio channels.
      *
      * The @e info:audio:volume request is forwarded to the Android media unit. The payload for
      * request is
      * @code{.json}
      * {
-     *      "stream": (optional) stream for which to retrieve volume; see below
+     *      "channels": (optional) list of channels for which to return volume; see below
      * }
      * @endcode
-     * Supported streams are @c music, @c tts, @c system, @c alarm, @c voice_call, @c ring, and
-     * @c notification. If no stream is specified the volume for a relevant subset of streams will
-     * be returned. The returned data specifies the audio volumes as a percentage of the maximum
-     * volume.
+     * The @c channels property specifies a comma-separated list of channels for which to return the
+     * volume. Supported channels are @c system, @c music, @c alarm, @c notification and @c tts,
+     * unsupported channels are ignored. If no valid channels are specified the volume for all
+     * channels is returned. The returned data contains the audio volumes as a percentage of the
+     * maximum volume.
      *
      * @param   request         bridge information request to handle
      *
      * @return  JsonResponse instance containing speech feature information
-     *
      */
     @NonNull
     private JsonResponse infoAudioVolume(@NonNull BridgeRequest request)
     {
         // Get request properties from JSON payload.
         JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String stream = JsonUtils.getString(payload, "stream");
+        String channels = JsonUtils.getString(payload, "channels");
 
-        // Validate stream property.
-        Integer streamType = SanbotMappings.toAudioStreamType(stream);
-        if ((StringUtils.isBlank(stream) == false) && (streamType == null))
-            return invalidProperty(request, "stream", stream);
+        // Create list of channels from channels property.
+        List<AudioChannel> audioChannels = new ArrayList<>();
+        if (StringUtils.isBlank(channels) == false)
+        {
+            for (String type : channels.split(","))
+            {
+                AudioChannel audioChannel = AudioChannel.fromType(type);
+                if ((audioChannel != null) && (audioChannel != AudioChannel.NONE)) audioChannels.add(audioChannel);
+            }
+        }
 
         // Call audio unit method.
-        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().getAudioVolume(streamType));
+        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().getVolume(audioChannels));
     }
 
     /**
@@ -745,7 +760,7 @@ public final class BridgeRequestHandler
     /** @} */
 
     /**
-     * @name Query Request Handlers
+     * @name    Query Request Handlers
      * Query requests are asynchronous, the result object only specifies if the query was
      * successfully submitted, not the actual response data.
      * @{
@@ -786,7 +801,7 @@ public final class BridgeRequestHandler
     /** @} */
 
     /**
-     * @name Command Request Handlers
+     * @name    Command Request Handlers
      * @{
      */
 
@@ -1314,7 +1329,7 @@ public final class BridgeRequestHandler
         Integer vangle = JsonUtils.getInteger(payload, "vangle");
         String lock = JsonUtils.getString(payload, "lock", "none");
 
-        // Horizontal and verticla angles must be specified.
+        // Horizontal and vertical angles must be specified.
         if (hangle == null) return missingProperty(request, "hangle");
         if (vangle == null) return missingProperty(request, "vangle");
 
@@ -1655,7 +1670,7 @@ public final class BridgeRequestHandler
      * The @c on and @c brightness properties are only relevant if @c part equals @c whitelight. The
      * @c color, @c flicker and @c random properties are only relevant for the other @c part values.
      *
-     * @param   request     bridge command request to handle
+     * @param   request         bridge command request to handle
      *
      * @return  JsonResponse instance containing operation result
      */
@@ -1792,7 +1807,7 @@ public final class BridgeRequestHandler
      * to the map for that sensor or group of sensors. If the JSON object includes the @c enable
      * property, the value is replaced by the matching boolean value.
      *
-     * @param   request     bridge command request to handle
+     * @param   request         bridge command request to handle
      *
      * @return  JsonResponse instance containing operation result
      */
@@ -2087,19 +2102,21 @@ public final class BridgeRequestHandler
     }
 
     /**
-     * Handles a request to set the volume for a single Android audio stream.
+     * Handles a request to set the volume for one or more audio channels.
      *
-     * The @e command:audio:volume request is forwarded to the Android system unit. The payload for
+     * The @e command:audio:volume request is forwarded to the Android audio unit. The payload for
      * the request is
      * @code{.json}
      * {
-     *      "stream": (optional) Android output stream
-     *      "volume": (mandatory) audio volume as percentage of maximum volume
+     *      "<channel1>": (mandatory) volume1,
+     *      "<channel2>": (optional) volume2,
+     *      ...
      * }
      * @endcode
-     * Supported streams are @c music, @c tts, @c system, @c alarm, @c voice_call, @c ring, and
-     * @c notification. If no stream is specified the volume for a relevant subset of streams will
-     * be set. If @c stream is not specified the volume for the default audio stream is set.
+     * The @c channel1, @c channel2... properties specify the audio channels for which to set the
+     * volume. Supported channels are @c system, @c music, @c alarm, @c notification and @c tts,
+     * unsupported channels are ignored. The volume is bound to the interval from 0 to 100. The
+     * payload must contain at least one valid channel to set the volume for.
      *
      * @param   request         bridge command request to handle
      *
@@ -2110,24 +2127,73 @@ public final class BridgeRequestHandler
     {
         // Get request properties from JSON payload.
         JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String stream = JsonUtils.getString(payload, "stream");
-        Integer volume = JsonUtils.getInteger(payload, "volume");
 
-        // Convert stream property to integer stream type and validate. If stream property is not
-        // specified, stream type will be null to indicate default stream volume must be set.
-        Integer streamType;
-        if (stream == null) streamType = null;
-        else
+        // Create a map specifying channels and their requested volumes.
+        Map<AudioChannel, Integer> audioChannels = new HashMap<>();
+        if (payload != null)
         {
-            streamType = SanbotMappings.toAudioStreamType(stream);
-            if (streamType == null) return invalidProperty(request, "stream", stream);
+            for (Map.Entry<String, JsonElement> entry : payload.entrySet())
+            {
+                AudioChannel audioChannel = AudioChannel.fromType(entry.getKey());
+                if ((audioChannel == null) || (audioChannel == AudioChannel.NONE) || (audioChannel == AudioChannel.MIC)) continue;
+
+                Integer volume = ValueUtils.toBoundInteger(entry.getValue(), 0, 100);
+                if (volume != null) audioChannels.put(audioChannel, volume);
+            }
         }
 
-        // Validate volume property.
-        if ((volume == null) || (volume < 0) || (volume > 100)) return invalidProperty(request, "volume", volume);
+        // At least one valid channel must be specified.
+        if (audioChannels.isEmpty()) return JsonResponse.notAcceptable(request, "payload must at least contain one valid entry");
 
-        // Call Android system unit method.
-        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().setAudioVolume(streamType, volume));
+        // Call Android audio unit method.
+        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().setVolume(audioChannels));
+    }
+
+    /**
+     * Handles a request to mute or unmute one or more audio channels.
+     *
+     * The @e command:audio:mute request is forwarded to the Android audio unit. The payload for
+     * the request is
+     * @code{.json}
+     * {
+     *      "<channel1>": (mandatory) true/false,
+     *      "<channel2>": (optional) true/false,
+     *      ...
+     * }
+     * @endcode
+     * The @c channel1, @c channel2... properties specify the audio channels to mute or unmute.
+     * Supported channels are @c system, @c music, @c alarm, @c notification, @c tts and @c mic,
+     * unsupported channels are ignored. Use @c true to mute and @c false to unmute. The payload
+     * must contain at least one valid channel to mute or unmute.
+     *
+     * @param   request         bridge command request to handle
+     *
+     * @return  JsonResponse instance containing operation result
+     */
+    private JsonResponse commandAudioMute(@NonNull BridgeRequest request)
+    {
+        // Get request properties from JSON payload.
+        JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
+
+        // Create a map specifying channels and their requested volumes.
+        Map<AudioChannel, Boolean> audioChannels = new HashMap<>();
+        if (payload != null)
+        {
+            for (Map.Entry<String, JsonElement> entry : payload.entrySet())
+            {
+                AudioChannel audioChannel = AudioChannel.fromType(entry.getKey());
+                if ((audioChannel == null) || (audioChannel == AudioChannel.NONE)) continue;
+
+                Boolean volume = ValueUtils.toBoolean(entry.getValue());
+                if (volume != null) audioChannels.put(audioChannel, volume);
+            }
+        }
+
+        // At least one valid stream must be specified.
+        if (audioChannels.isEmpty()) return JsonResponse.notAcceptable(request, "payload must at least contain one valid entry");
+
+        // Call Android audio unit method.
+        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().setMute(audioChannels));
     }
 
     /**
@@ -2137,14 +2203,13 @@ public final class BridgeRequestHandler
      * is
      * @code{.json}
      * {
-     *      "stream": (optional) Android output stream,
+     *      "<channel>": (optional) channel on which to play audio,
      *      "url": (optional) HTTP(S) audio URL,
      *      "filename": (optional) file name relative to SanbotBridge/audio
      * }
      * @endcode
-     * Supported audio streams types are @c music, @c tts, @c system, @c alarm, @c voice_call,
-     * @c ring and @c notification. At least @c url or @c filename must be specified, if both are
-     * specified @c url takes precedence.
+     * Supported channels are @c system, @c music, @c alarm, @c notification and @c tts. At least 
+     * @c url or @c filename must be specified, if both are specified @c url takes precedence.
      *
      * @param   request         bridge command request to handle
      *
@@ -2155,37 +2220,31 @@ public final class BridgeRequestHandler
     {
         // Get request properties from JSON payload.
         JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
-        String stream = JsonUtils.getString(payload, "stream", null);
+        String channel = JsonUtils.getString(payload, "channel", null);
         String url = JsonUtils.getString(payload, "url", null);
         String filename = JsonUtils.getString(payload, "filename", null);
 
-        // Convert stream property to integer stream type and validate. If stream property is not
-        // specified, stream type will be null to indicate default stream volume must be set.
-        Integer streamType;
-        if (stream == null) streamType = null;
-        else
-        {
-            streamType = SanbotMappings.toAudioStreamType(stream);
-            if (streamType == null) return invalidProperty(request, "stream", stream);
-        }
+        // Convert channel name to AudioChannel enumerator value.
+        AudioChannel audioChannel = AudioChannel.fromType(channel);
+        if (audioChannel == null) return invalidProperty(request, "channel", channel);
 
         // Set audio source.
-        String source;
-        int type;
+        String audioSource;
+        int audioType;
         if (StringUtils.isBlank(url) == false)
         {
-            source = url;
-            type = BridgeProtocol.SOURCE_URL;
+            audioSource = url;
+            audioType = BridgeProtocol.SOURCE_URL;
         }
         else if (StringUtils.isBlank(filename) == false)
         {
-            source = filename;
-            type = BridgeProtocol.SOURCE_FILE;
+            audioSource = filename;
+            audioType = BridgeProtocol.SOURCE_FILE;
         }
         else return missingProperty(request, "url or filename");
 
         // Call audio unit method.
-        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startPlayback(source, type, streamType));
+        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startPlayback(audioSource, audioType, audioChannel));
     }
 
     /**
@@ -2232,11 +2291,8 @@ public final class BridgeRequestHandler
             else if (jsonPrimitive.isString()) filename = jsonPrimitive.getAsString().trim();
         }
 
-        // Create Java map containing only flexible parameters.
-        Map<String, Object> params = parseParams(payload, "length", "save");
-
         // Call audio unit method
-        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startRecording(filename, duration, params));
+        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startRecording(filename, duration));
     }
 
     /**
@@ -2360,7 +2416,6 @@ public final class BridgeRequestHandler
         // Call video unit method.
         return JsonResponse.bridgeResult(request, service.getSanbotVideoUnit().stopRecording());
     }
-
 
     /**
      * Handles a request to return a list of available video recordings.
@@ -2542,7 +2597,7 @@ public final class BridgeRequestHandler
     /**
      * Handles a request to start listening.
      *
-     * The @e command:speech:say request is forwarded to the speech unit. The payload for the
+     * The @e command:speech:listen request is forwarded to the speech unit. The payload for the
      * request is
      * @code{.json}
      * {
@@ -2723,7 +2778,7 @@ public final class BridgeRequestHandler
     /* @} */
 
     /**
-     * @name Media Request Handlers
+     * @name    Media Request Handlers
      * @{
      */
 
@@ -2754,7 +2809,7 @@ public final class BridgeRequestHandler
      * flexible parameter values. The parameters will be semi-persistent and only remain active
      * until they are updated again or the bridge service is restarted.
      *
-     * @param   request     bridge media request to handle
+     * @param   request         bridge media request to handle
      *
      * @return  instance of @c MediaResponse class containing image data
      */
@@ -2812,7 +2867,7 @@ public final class BridgeRequestHandler
      * flexible parameter values. The parameters will be semi-persistent and only remain active
      * until they are updated again or the bridge service is restarted.
      *
-     * @param   request     bridge media request to handle
+     * @param   request         bridge media request to handle
      *
      * @return  instance of @c MediaResponse class containing image data
      */
@@ -2943,10 +2998,6 @@ public final class BridgeRequestHandler
     }
 
     /** @} */
-
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
 
     /**
      * Validates the head angle.
@@ -3150,4 +3201,6 @@ public final class BridgeRequestHandler
         String message = (value != null) ? String.format("property %s has invalid value '%s'", name, value.toString()) : String.format("property %s may not be empty", name);
         return JsonResponse.notAcceptable(request, message);
     }
+
+    //endregion
 }

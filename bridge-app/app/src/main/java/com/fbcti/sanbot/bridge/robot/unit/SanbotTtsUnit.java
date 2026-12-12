@@ -29,13 +29,14 @@ import java.util.Map;
  * This class extends the abstract BridgeTtsUnit class to provide access text-to-speech features
  * using the Sanbot @c SpeechManager API.
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: minor comment updates (1.0.003)
+ * - code refactor (1.1.001)
+ * - minor comment updates (1.0.003)
  */
 public final class SanbotTtsUnit extends BridgeTtsUnit
 {
@@ -51,12 +52,10 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
     /** Text-to-speech event listener. */
     private final SpeakListener speakListener = new BridgeSpeakListener();
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotTtsUnit instance.
+     * Creates a new SanbotTtsUnit instance.
      *
      * The base class constructor is called to copy the persistent configuration and callback host
      * to member variables.
@@ -73,9 +72,9 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
         super(config, eventHost);
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Performs unit initialization tasks.
@@ -128,9 +127,9 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
         logStatus();
     }
 
-    /***********************************************************************************************
-     * PROTECTED METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Initializes a data map containing supported languages.
@@ -258,8 +257,8 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
      *
      * @return  Java @c Map instance containing text-to-speech feature data
      */
-    @NonNull
     @Override
+    @NonNull
     protected Map<String, Object> buildFeatureData()
     {
         Map<String, Object> data = MapUtils.createMap("platform", "Sanbot");
@@ -267,12 +266,12 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
-     * Convert protocol speech synthesis speed to Sanbot speed.
+     * Converts protocol speech synthesis speed to Sanbot speed.
      *
      * @param   speed           protocol speech synthesis speed to convert
      *
@@ -327,15 +326,19 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
         return speakOption;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS BridgeSpeakListener ***
 
     /**
      * Receives speech synthesis callback invocations.
      */
     private final class BridgeSpeakListener implements SpeakListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if speech synthesis status has changed.
          *
@@ -350,4 +353,6 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
             publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap("id", speakStatus.getId(), "engine", speakStatus.getEngine(), "progress", speakStatus.getProgress()));
         }
     }
+
+    //endregion
 }

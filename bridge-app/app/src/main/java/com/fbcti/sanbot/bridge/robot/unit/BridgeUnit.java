@@ -1,9 +1,8 @@
-package com.fbcti.sanbot.bridge.robot.unit;
-
 /**
  * @file        BridgeUnit.java
  * @brief       Declares abstract BridgeUnit class.
  */
+package com.fbcti.sanbot.bridge.robot.unit;
 
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
@@ -27,12 +26,15 @@ import java.util.Map;
 /**
  * Abstract base class for bridge unit classes that manage robot operations.
  *
- * This class implements behviour common to all bridge unit classes.
+ * This class implements behaviour common to all bridge unit classes.
  *
- * @version     1.0.001
- * @date        1 Aug 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public abstract class BridgeUnit
 {
@@ -54,14 +56,12 @@ public abstract class BridgeUnit
     /** Last reported error. */
     protected DataResult error = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs the base part of a bridge unit.
+     * Creates the base part of a bridge unit.
      *
-     * The callback host is copied to member variables, and the source label for log messages is
+     * The callback host is copied to a member variable, and the source label for log messages is
      * initialized.
      *
      * @param   eventHost       callback host to which to forward bridge unit events
@@ -76,9 +76,9 @@ public abstract class BridgeUnit
         this.source = getClass().getSimpleName();
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Performs unit shutdown tasks.
@@ -110,25 +110,25 @@ public abstract class BridgeUnit
      */
     public DataResult getError() { return error; }
 
-    /***********************************************************************************************
-     * PROTECTED METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Publishes a bridge unit event.
      *
-     * @param   bridgeEvent     instance of BridgeEvent class specifying event data
+     * @param   event           instance of BridgeEvent class specifying event data
      */
-    protected void publishEvent(BridgeEvent bridgeEvent)
+    protected void publishEvent(BridgeEvent event)
     {
-        if ((eventHost != null) && (bridgeEvent != null)) eventHost.publishEvent(bridgeEvent);
+        if ((eventHost != null) && (event != null)) eventHost.publishEvent(event);
     }
 
     /**
      * Relays bridge unit event to event subscribers.
      *
      * The module on behalf of which the event is raised and the event name are specified by the
-     * method parameters. A new BridgeEvent instance is created and relaued by calling the
+     * method parameters. A new BridgeEvent instance is created and relayed by calling the
      * publishBridgeEvent(BridgeEvent) method.
      *
      * @param   module          robot module that raised the event
@@ -142,11 +142,11 @@ public abstract class BridgeUnit
     /**
      * Relays bridge unit event to event subscribers.
      *
-     * The module on behalf of which the event is raised, the event name and addtonal event data are
-     * specified by the method parameters. A new BridgeEvent instance is created and relaued by
+     * The module on behalf of which the event is raised, the event name and additional event data
+     * are specified by the method parameters. A new BridgeEvent instance is created and relayed by
      * calling the publishBridgeEvent(BridgeEvent) method.
      *
-     * @param   module          robot module that raised the event
+     * @param   module          name of module that raised the event
      * @param   event           event name
      * @param   data            optional event data
      */
@@ -158,7 +158,7 @@ public abstract class BridgeUnit
     /**
      * Creates a data map to which query response data can be added.
      *
-     * This class just creates the data map and adds the query reference id if avaiable. The
+     * This class just creates the data map and adds the query reference id if available. The
      * consumer of this method is responsible for adding the actual result data to the data map.
      *
      * @param   refid           optional query reference id
@@ -212,47 +212,47 @@ public abstract class BridgeUnit
     }
 
     /**
-     * Writes an error message matching speciifed DataResult to the specified output stream.
+     * Writes an error message matching specified DataResult to the specified output stream.
      *
-     * @param   outputStream    output stream to write error message to
+     * @param   output          output stream to write error message to
      * @param   error           DataResult instance specifying error
      *
      * @throws  IOException     thrown if data can not be written
      */
-    protected void errorHtml(OutputStream outputStream, @NonNull DataResult error) throws IOException
+    protected void errorHtml(OutputStream output, @NonNull DataResult error) throws IOException
     {
-        writeBinaryJsonError(outputStream, error.getStatusCode(), error.getData(), null);
+        writeBinaryJsonError(output, error.getStatusCode(), error.getData(), null);
     }
 
     /**
      * Writes an error message with specified error code and text to the specified output stream.
      *
-     * @param   outputStream    output stream to write error message to
+     * @param   output          output stream to write error message to
      * @param   code            error code
      * @param   text            error text
      *
      * @throws  IOException     thrown if data can not be written
      */
-    protected void errorHtml(OutputStream outputStream, @NonNull BridgeResult.Code code, String text) throws IOException
+    protected void errorHtml(OutputStream output, @NonNull BridgeResult.Code code, String text) throws IOException
     {
-        writeBinaryJsonError(outputStream, code.statusCode(), text, null);
+        writeBinaryJsonError(output, code.statusCode(), text, null);
     }
 
     /**
      * Writes a JSON HTTP error response to the output stream.
      *
-     * @param   outputStream    output stream to write MJPEG response headers to
-     * @param   statusCode      HTTP status code
+     * @param   output          output stream to write MJPEG response headers to
+     * @param   code            HTTP status code
      * @param   message         additional error message
      * @param   data            additional error data
      *
      * @throws  IOException     thrown if data can not be written
      */
-    protected void writeBinaryJsonError(OutputStream outputStream, int statusCode, String message, Map<String, Object> data) throws IOException
+    protected void writeBinaryJsonError(OutputStream output, int code, String message, Map<String, Object> data) throws IOException
     {
         BridgeLog.error(getClass().getSimpleName(), StringUtils.capitalize(message));
 
-        String statusText = HttpStatus.toText(statusCode);
+        String statusText = HttpStatus.toText(code);
 
         Map<String, Object> response = MapUtils.createMap();
         response.put(BridgeProtocol.FIELD_TYPE, BridgeProtocol.TYPE_RESPONSE);
@@ -264,18 +264,17 @@ public abstract class BridgeUnit
         response.put("error", error);
         byte[] body = gson.toJson(response).getBytes(StandardCharsets.UTF_8);
 
-        StringBuilder headers = new StringBuilder();
-        headers.append("HTTP/1.1 ").append(statusCode).append(' ').append(statusText).append("\r\n");
-        headers.append("Content-Type: application/json; charset=utf-8\r\n");
-        headers.append("Content-Length: ").append(body.length).append("\r\n");
-        headers.append("Access-Control-Allow-Origin: *\r\n");
-        headers.append("Access-Control-Allow-Headers: Content-Type, X-API-Key, X-Request-Id\r\nAccess-Control-Allow-Private-Network: true\r\n");
-        headers.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
-        headers.append("Connection: close\r\n\r\n");
+        String headers = "HTTP/1.1 " + code + ' ' + statusText + "\r\n" +
+            "Content-Type: application/json; charset=utf-8\r\n" +
+            "Content-Length: " + body.length + "\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Headers: Content-Type, X-API-Key, X-Request-Id\r\nAccess-Control-Allow-Private-Network: true\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
+            "Connection: close\r\n\r\n";
 
-        outputStream.write(headers.toString().getBytes(StandardCharsets.UTF_8));
-        outputStream.write(body);
-        outputStream.flush();
+        output.write(headers.getBytes(StandardCharsets.UTF_8));
+        output.write(body);
+        output.flush();
     }
 
     /**
@@ -285,7 +284,7 @@ public abstract class BridgeUnit
      * @param   description     brief error description
      * @param   error           error text
      *
-     * @return  DataResult insance specifying last reported error
+     * @return  DataResult instance specifying last reported error
      */
     @NonNull
     protected DataResult setError(BridgeResult.Code code, String description, String error)
@@ -300,7 +299,7 @@ public abstract class BridgeUnit
      *
      * @param   error           DataResult instance specifying error
      *
-     * @return  DataResult insance specifying last reported error
+     * @return  DataResult instance specifying last reported error
      */
     protected DataResult setError(DataResult error)
     {
@@ -313,32 +312,31 @@ public abstract class BridgeUnit
         return error;
     }
 
-   /***********************************************************************************************
-     * ENUMERATORS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** ENUMERATOR UnitStatus ***
 
     /**
-     * Unit status identifiers.
+     * Enumerates unit statuses.
      */
     public enum UnitStatus
     {
-        DISABLED("disabled"),
-
-        SHUTDOWN("shutdown"),
-
-        EMULATED("emulated"),
-
-        INITIALIZING("initializing"),
-
-        NOTINITIALIZED("initialization failed"),
-
-        STARTED("started");
+        DISABLED("disabled"),                       ///< Unit is disables.
+        SHUTDOWN("shutdown"),                       ///< Unit is in stopped state.
+        EMULATED("emulated"),                       ///< Emulation is active.
+        INITIALIZING("initializing"),               ///< Unit is initializing.
+        NOTINITIALIZED("initialization failed"),    ///< Unit initialization failed.
+        STARTED("started");                         ///< Unit is fully initialized.
 
         /** Unit status. */
         private final String status;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new UnitStatus instance.
+         * Creates a new UnitStatus instance.
          *
          * The unit status is copied to the @c status member variable.
          *
@@ -346,12 +344,19 @@ public abstract class BridgeUnit
          */
         UnitStatus(String status) { this.status = status; }
 
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Returns current unit status.
          *
          * @return  string specifying unit status
          */
         @Override
+        @NonNull
         public String toString() { return status; }
     }
+
+    //endregion
 }

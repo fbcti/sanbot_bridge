@@ -11,7 +11,7 @@ import com.fbcti.sanbot.bridge.util.StringUtils;
 import java.util.Map;
 
 /**
- * Represents an HTTP request.
+ * Represents an immutable HTTP request.
  *
  * If a message is received on the HTTP socket a new instance of this class is created. Member
  * variables are implemented for storing the request properties including the HTTP method
@@ -20,10 +20,13 @@ import java.util.Map;
  * class does implement a public method that checks if the request is in fact a request to upgrade
  * to the WebSocket protocol instead of a 'normal' REST request.
  *
- * @version     1.0.001
- * @date        18 Jun 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class HttpRequest
 {
@@ -45,12 +48,10 @@ public final class HttpRequest
     /** Optional request id. */
     public final String id;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new HttpRequest instance.
+     * Creates a new HttpRequest instance.
      *
      * The specified HTTP method, HTTP endpoint path, JSON body, query parameters and HTTP headers
      * are copied to member variables.
@@ -72,9 +73,9 @@ public final class HttpRequest
         this.id = requestId(queryParams, httpHeaders);
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Checks if the request is a request tu upgrade the connection to the WebSocket protocol.
@@ -97,9 +98,9 @@ public final class HttpRequest
         return ((connection != null) && (connection.contains("upgrade")) && ("websocket".equalsIgnoreCase(StringUtils.trim(upgrade))));
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Returns the optional request id from HTTP headers or query parameters.
@@ -122,4 +123,6 @@ public final class HttpRequest
         }
         return (StringUtils.isBlank(id) == false) ? StringUtils.trim(id) : null;
     }
+
+    //endregion
 }

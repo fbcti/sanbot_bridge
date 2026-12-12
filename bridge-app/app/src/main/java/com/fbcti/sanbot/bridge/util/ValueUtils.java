@@ -9,26 +9,25 @@ import android.support.annotation.Nullable;
 /**
  * Provides null-tolerant generic value conversion helpers.
  *
- * @version     1.1.1
+ * @version     1.1.001
  * @date        4 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
- * @since       1.0.1
+ * @since       1.0.001
  * @changelog
- * - CHANGE: boolean values now accept aliases @c on and @c off for @c true and @ c false (1.1.1)
+ * - boolean values now accept aliases @c on and @c off for @c true and @ c false (1.1.001)
+ * - code refactor (1.1.001)
  */
 public class ValueUtils
 {
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /** Private constructor preventing utility class instantiation. */
     private ValueUtils() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Parses a boolean value.
@@ -116,4 +115,6 @@ public class ValueUtils
         Integer parsedValue = toBoundInteger(value, minValue, maxValue);
         return (parsedValue != null) ? parsedValue : defaultValue;
     }
+
+    //endregion
 }

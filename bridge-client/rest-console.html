@@ -746,6 +746,7 @@
         <a class="suite-link" href="websocket-console.html">WebSocket Console</a>
         <a class="suite-link current" href="rest-console.html">REST Console</a>
         <a class="suite-link" href="camera-console.html">Camera Console</a>
+        <a class="suite-link" href="audio-console.html">Audio Console</a>
         <a class="suite-link" href="dashboard-console.html">Dashboard Console</a>
         <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">Dark mode</button>
     </nav>
@@ -956,10 +957,11 @@
         };
         const cameraQuery = queryParameter("camera", camera, camera.description);
         const cameraProperties = { camera };
-        const stream = {
+        const channel = {
             type: "string",
             enum: ["music", "tts", "system", "alarm", "voice_call", "ring", "notification"]
         };
+        const channels = { type: "string" };
         const ledProperties = {
             color: { type: "string", enum: ["off", "white", "red", "green", "pink", "purple", "blue", "yellow"] },
             flicker: { type: "integer", minimum: 0, maximum: 255, default: 0 },
@@ -975,7 +977,7 @@
         addInfo("sensor", "orientation", "Get cached orientation data");
         addInfo("sensor", "infrared", "Get aggregated infrared sensor data");
         addInfo("camera", "features", "Get camera features", [cameraQuery]);
-        addInfo("audio", "volume", "Get audio volume", [queryParameter("stream", stream, "Optional Android audio stream")]);
+        addInfo("audio", "volume", "Get audio volume", [queryParameter("channels", channels, "Optional audio channels")]);
         addInfo("speech", "features", "Get speech features");
         addInfo("speech", "status", "Get speech status");
         addInfo("battery", "status", "Get battery status");
@@ -1050,9 +1052,19 @@
             index: { type: "integer", minimum: 0, default: 0 }
         }));
 
-        addPost("command", "audio", "volume", "Set audio volume", object({
-            stream, volume: { type: "integer", minimum: 0, maximum: 100 }
-        }, ["volume"]), true);
+        const volumePercent = { type: "integer", minimum: 0, maximum: 100 };
+        const volumeByChannel = Object.fromEntries(channel.enum.map((name) => [name, volumePercent]));
+        const muteByChannel = Object.fromEntries([...channel.enum, "mic"].map((name) => [name, boolean]));
+        addPost("command", "audio", "volume", "Set volume for one or more audio channels", {
+            ...object(volumeByChannel, [], "Set each channel's volume as a percentage of its maximum."),
+            minProperties: 1,
+            example: { music: 50, tts: 75 }
+        }, true);
+        addPost("command", "audio", "mute", "Mute or unmute one or more audio channels", {
+            ...object(muteByChannel, [], "Use true to mute and false to unmute. Muting mic pauses live audio delivery while connections stay open."),
+            minProperties: 1,
+            example: { mic: true, music: false }
+        }, true);
         addPost("command", "audio", "play", "Play audio", ref("MediaPlayRequest"), true);
         addPost("command", "audio", "record", "Record audio", flexibleObject({
             duration: { type: "integer", minimum: 0, maximum: 300, default: 0, description: "Maximum duration in seconds; zero uses the audio-unit default." },
@@ -1800,13 +1812,14 @@
                             type: "string",
                             description: "Audio file name relative to `/sdcard/SanbotBridge/audio`, for example `test.wav`. Absolute paths are rejected."
                         },
-                        stream: {
+                        channel: {
                             type: "string",
-                            description: "Optional Android output stream. Defaults to `music`.",
+                            description: "Optional Android output channel. Defaults to `music`.",
                             enum: ["music", "tts", "alarm", "ring", "system", "notification", "voice_call"]
                         }
                     }
-                },                FaceEmotionRequest: {
+                },
+                FaceEmotionRequest: {
                     type: "object",
                     properties: {
                         emotion: {

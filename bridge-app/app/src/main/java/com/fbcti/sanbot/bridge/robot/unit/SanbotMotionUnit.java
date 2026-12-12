@@ -59,14 +59,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * - @c HandMotionManager
  * - @c WaistMotionManager
  *
- * @version     1.0.004
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: @c nowait parameter added to force motion commands to be executed immediately (1.0.004)
- * - NEW: robot motion commands are queued (1.0.003)
+ * - code refactor (1.1.001)
+ * - @c nowait parameter added to force motion commands to be executed immediately (1.0.004)
+ * - robot motion commands are queued (1.0.003)
  *
  * @todo    03/10/2026 - Improve calculation of motion timeouts.
  */
@@ -102,12 +103,10 @@ public final class SanbotMotionUnit extends BridgeUnit
     /** Most recently received wheel status code. */
     private volatile String currentWheelStatus = "0";
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotMotionUnit instance.
+     * Creates a new SanbotMotionUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variable.
      *
@@ -122,10 +121,13 @@ public final class SanbotMotionUnit extends BridgeUnit
         super(eventHost);
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Motion Unit Operations
-     *
-     * @{ 
+     * @name    Motion Unit Operations
+     * @{
      */ 
 
     /**
@@ -261,8 +263,6 @@ public final class SanbotMotionUnit extends BridgeUnit
      * @param   userinfo        additional info for modular motion
      *
      * @return  DataResult instance specifying operation result
-     *
-     * @todo    22/09/2026 - Find out what @c userinfo is for.
      */
     @NonNull
     public synchronized DataResult switchRobotWanderMode(boolean enable, String userinfo)
@@ -288,7 +288,6 @@ public final class SanbotMotionUnit extends BridgeUnit
      * @return  DataResult instance specifying operation result
      *
      * @todo    14/07/2026 - Find out what this mode actually is.
-     * @todo    22/09/2026 - Find out what @c userinfo is for.
      */
     @NonNull
     public synchronized DataResult switchRobotFollowMode(boolean enable, String userinfo)
@@ -314,8 +313,6 @@ public final class SanbotMotionUnit extends BridgeUnit
      * @param   userinfo        additional info for modular motion
      *
      * @return  DataResult instance specifying operation result
-     *
-     * @todo    22/09/2026 - Find out what @c userinfo is for.
      */
     @NonNull
     public synchronized DataResult switchRobotDuckRunMode(boolean enable, String userinfo)
@@ -618,10 +615,6 @@ public final class SanbotMotionUnit extends BridgeUnit
 
     /** @} */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
@@ -721,10 +714,6 @@ public final class SanbotMotionUnit extends BridgeUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * STATUS AND HELPER METHODS
-     **********************************************************************************************/
-
     /**
      * Converts the Sanbot SDK wheel status to a human-readable status.
      *
@@ -765,15 +754,19 @@ public final class SanbotMotionUnit extends BridgeUnit
         else data.put(mode, ("1".equals(status.getResult())));
     }
 
-    /***********************************************************************************************
-     * NESTED CLASSES
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** CLASS BridgeWheelMotionListener ***
 
     /**
      * Receives wheel-status callbacks from the Sanbot SDK.
      */
     private final class BridgeWheelMotionListener implements WheelMotionListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Processes a reported wheel-status value.
          *
@@ -783,7 +776,7 @@ public final class SanbotMotionUnit extends BridgeUnit
          * command. A stop event is published only when that completion leaves the queue idle.
          * Repeated reports of the same status are ignored.
          *
-         * @param   s           string representation of numerical wheel status
+         * @param   s               string representation of numerical wheel status
          */
         @Override
         public void onWheelStatus(@NonNull String s)
@@ -802,6 +795,10 @@ public final class SanbotMotionUnit extends BridgeUnit
             }
         }
     }
+
+    //endregion
+
+    //region  *** CLASS CommandQueue ***
 
     /**
      * Helper class for serializing wheel motion commands.
@@ -857,6 +854,10 @@ public final class SanbotMotionUnit extends BridgeUnit
          */
         private boolean cancelling;
 
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
+
         /**
          * Submits a new command to the queue.
          *
@@ -867,10 +868,10 @@ public final class SanbotMotionUnit extends BridgeUnit
          * @c operation_queued result is returned. If the queue is idle, the new command is made
          * active normally; in that case @p nowait has no effect.
          *
-         * @param   type        motion type as defined in Sanbot @c FuncConstant API
-         * @param   params      SDK motion bean whose concrete type is determined by @p type
-         * @param   nowait      if @c true, discard waiting commands and interrupt the active command
-         * @param   timeout     command timeout in seconds; a non-positive value disables it
+         * @param   type            motion type as defined in Sanbot @c FuncConstant API
+         * @param   params          SDK motion bean whose concrete type is determined by @p type
+         * @param   nowait          if @c true, discard waiting commands
+         * @param   timeout         command timeout in seconds; a non-positive value disables it
          *
          * @return  DataResult instance specifying operation result
          */
@@ -958,7 +959,7 @@ public final class SanbotMotionUnit extends BridgeUnit
          * continues with the next waiting command. The method retains the result of the first
          * supplied command even if it subsequently attempts queued commands.
          *
-         * @param   command       first command to execute
+         * @param   command         first command to execute
          *
          * @return  DataResult instance specifying result of command submission request
          */
@@ -1026,7 +1027,7 @@ public final class SanbotMotionUnit extends BridgeUnit
          * currently tracked as active. After clearing the current state, the first waiting command
          * is registered as active under the monitor and then started outside the monitor.
          *
-         * @param   command     command expected to be active, or @c null for a wheel-idle callback
+         * @param   command         command expected to be active, or @c null for idle wheel
          *
          * @return  @c true if completion was handled and the queue is idle afterward
          */
@@ -1088,12 +1089,12 @@ public final class SanbotMotionUnit extends BridgeUnit
          * Starts the timeout for the active command.
          *
          * No timeout is scheduled when the timeout value is non-positive, the supplied command is
-         * no longer active, or cancellation is in progress. When the timeout expires,
-         * {@link #completeCommand(Command)} completes it only if it is still active. This identity
-         * check is required because cancelling a TimerTask cannot stop a task that already started.
-         * Expiration advances the queue but does not physically stop the robot.
+         * finished, or cancellation is in progress. When the timeout expires, completeCommand()
+         * completes it only if it is still active. This identity check is required because
+         * cancelling a Java @c TimerTask cannot stop a task that already started. Expiration
+         * advances the queue but does not physically stop the robot.
          *
-         * @param   command     command for which to set timeout
+         * @param   command         command for which to set timeout
          */
         private synchronized void startTimeout(@NonNull Command command)
         {
@@ -1148,8 +1149,12 @@ public final class SanbotMotionUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region *** CLASS Command ***
+
     /**
-     * Helper class for storing a single motion command.
+     * Represents a single immutable motion command.
      */
     private class Command
     {
@@ -1168,8 +1173,12 @@ public final class SanbotMotionUnit extends BridgeUnit
         /** Reference id returned to clients when this command is queued. */
         final String id;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new Command instance.
+         * Creates a new Command instance.
          *
          * The motion type, parameters and timeout are copied to member variables, and a reference
          * id is generated from the shared command counter.
@@ -1189,6 +1198,25 @@ public final class SanbotMotionUnit extends BridgeUnit
             if (counter.get() == Integer.MAX_VALUE) counter.set(COMMAND_COUNT_MIN);
             this.id = String.format("%d", counter.getAndIncrement());
         }
+
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
+        /**
+         * Returns command details suitable for an @c operation_queued response.
+         *
+         * @return  map containing the reference ID, motion type and timeout in seconds
+         */
+        @NonNull
+        public Map<String, Object> getData()
+        {
+            return MapUtils.createMap("refId", id, "type", type, "timeout", timeout);
+        }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Executes the command.
@@ -1225,22 +1253,11 @@ public final class SanbotMotionUnit extends BridgeUnit
             return DataResult.failure("unsupported motion command", type);
         }
 
-        /**
-         * Returns command details suitable for an @c operation_queued response.
-         *
-         * @return  map containing the reference ID, motion type and timeout in seconds
-         */
-        @NonNull
-        public Map<String, Object> getData()
-        {
-            return MapUtils.createMap("refId", id, "type", type, "timeout", timeout);
-        }
-
-        /**
+       /**
          * Combines two unsigned bytes into a 16-bit little-endian integer.
          *
-         * @param   lsb         least-significant byte
-         * @param   msb         most-significant byte
+         * @param   lsb             least-significant byte
+         * @param   msb             most-significant byte
          *
          * @return  value represented by @p lsb and @p msb
          */
@@ -1249,4 +1266,6 @@ public final class SanbotMotionUnit extends BridgeUnit
             return (lsb & 0xFF) + 256*(msb & 0xFF);
         }
     }
+
+    //endregion
 }

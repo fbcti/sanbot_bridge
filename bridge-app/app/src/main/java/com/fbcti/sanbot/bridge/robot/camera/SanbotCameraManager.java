@@ -15,7 +15,7 @@ import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeAudioManager;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeCameraManager;
-import com.fbcti.sanbot.bridge.robot.media.AudioFrameBuffer;
+import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
 import com.fbcti.sanbot.bridge.robot.media.VideoFrameBuffer;
 import com.fbcti.sanbot.bridge.robot.media.FaceCaptureBuffer;
 import com.fbcti.sanbot.bridge.transport.BridgeEvent;
@@ -37,7 +37,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Manages the Sanbot camera.
@@ -107,10 +109,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * face capture buffer.
  * @endparblock
  *
- * @version     1.0.001
- * @date        7 Sep 2026
+ * @version     1.1.001unfinished
+ * @date        12 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - revised audio capture to enable audio streaming (1.1.001)
+ * - code refactor (1.1.001)
  */
 public final class SanbotCameraManager implements BridgeCameraManager, BridgeAudioManager
 {
@@ -187,35 +193,22 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     /** Face capture buffer. */
     private final FaceCaptureBuffer faceCaptureBuffer = new FaceCaptureBuffer();
 
-    /**
-     * Counter for number of open streams.
-     *
-     * This counter is used to define a stream index that is equal to 0 for the first opened stream
-     * and 1 for the next opened stream.
-     */
-    private final AtomicInteger streamCount = new AtomicInteger();
-
     /** Current camera device status. */
     private volatile CameraStatus cameraStatus = CameraStatus.NOT_INITIALIZED;
 
-    /** Audio frame buffer. */
-    private final AudioFrameBuffer audioFrameBuffer = new AudioFrameBuffer();
+    /** Active captures sharing the microphone sub-stream. */
+    private final List<AudioCapture> audioCaptures = new CopyOnWriteArrayList<>();
 
-    /** Counter for number of received audio frame events. */
-    private final AtomicInteger audioFrameCount = new AtomicInteger();
-
-    /** Current audio device status. */
-    private volatile AudioStatus audioStatus = AudioStatus.NOT_INITIALIZED;
+    /** Audio frame sequence number. */
+    private final AtomicInteger audioSequence = new AtomicInteger();
 
     /** Last reported error. */
     private DataResult error = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotCameraManager instance.
+     * Creates a new SanbotCameraManager instance.
      *
      * The base class constructor is called to copy the event host to a member variable.
      *
@@ -230,9 +223,9 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         this.eventHost = eventHost;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Initializes the camera manager.
@@ -270,6 +263,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
 
         // Close active camera streams if open. Copy specified HDCameraManager instance to active
         // instance if specified instance is not the active instance.
+        closeAudioCaptures();
         if (subStream.isOpen) closeStream(subStream);
         if (mainStream.isOpen) closeStream(mainStream);
         if (this.hdCameraManager != hdCameraManager) this.hdCameraManager = hdCameraManager;
@@ -278,19 +272,16 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         if ((BuildConfig.EMULATOR_MODE) || (initCamera()))
         {
             cameraStatus = CameraStatus.AVAILABLE;
-            audioStatus = AudioStatus.AVAILABLE;
         }
         else
         {
             cameraStatus = CameraStatus.ERROR;
-            audioStatus = AudioStatus.ERROR;
         }
 
         // Initialize streams and registers event listeners.
         String status = (cameraStatus == CameraStatus.AVAILABLE) ? ((BuildConfig.EMULATOR_MODE) ? "emulated_ready" : "ready") : "unavailable";
         subStream.reset(status);
         mainStream.reset(status);
-        streamCount.set(0);
         registerListeners(faceDetection);
     }
 
@@ -304,12 +295,11 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     {
         BridgeLog.info(TAG, "Shut down Sanbot camera manager");
 
-        cameraStatus = CameraStatus.STOPPED;
-        audioStatus = AudioStatus.STOPPED;
-        streamCount.set(0);
-        hdCameraManager = null;
+        closeAudioCaptures();
         closeStream(subStream);
         closeStream(mainStream);
+        hdCameraManager = null;
+        cameraStatus = CameraStatus.STOPPED;
     }
 
     /**
@@ -486,107 +476,6 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     }
 
     /**
-     * Prepares the sub-stream for audio recording.
-     *
-     * This method must be called when a client requests recording audio. If the audio device is
-     * available, the default capture mode and decode mode are selected, and ensureStreamOpen() is
-     * called to open the main stream for video streaming if not already open. If successful, the
-     * shared stream handle is returned.
-     *
-     * @param   recordingParams optional audio recording parameters
-     *
-     * @return  sub-stream handle on success, or -1 if stream could not be opened
-     */
-    public synchronized long openAudioStream(Map<String, Object> recordingParams)
-    {
-        // If audio device is not available for recording return error response.
-        if (audioStatus != AudioStatus.AVAILABLE)
-        {
-            setError(BridgeResult.Code.NOT_READY, "audio_device_failed", "device not available for audio recording");
-            return -1;
-        }
-
-        // Select frame capture mode specified by frame capture parameters.
-        CaptureMode captureMode = selectCaptureMode(StreamOption.SUB_STREAM, CAPTURE_TYPE_LIVE, null);
-        if (captureMode == null) return -1;
-
-        // Select frame decode mode specified by frame capture parameters.
-        DecodeMode decodeMode = selectDecodeMode(captureMode, null);
-        if (decodeMode == null) return -1;
-
-        // Ensure the main stream is open and reserve the recorder for the worker thread.
-        long handle = ensureStreamOpen(subStream, MapUtils.createMap(), captureMode, decodeMode);
-        if (handle >= 0) audioStatus = AudioStatus.RECORD_STARTING;
-        return handle;
-    }
-
-    /**
-     * Starts recording audio.
-     *
-     * The @c recordAudio method implemented by the AudioFrameBuffer class is called. The method
-     * does not exit until audio recording is stopped either because the specified duration is
-     * reached or because a stop request is received, so it must be executed in a separate thread
-     * to make sure the main request handling thread is not blocked while audio is being recorded.
-     *
-     * @param   length          number of seconds of audio to record
-     *
-     * @return  array of bytes containing recorded audio as in-memory @c WAV file
-     */
-    public byte[] recordAudio(int length)
-    {
-        synchronized (this)
-        {
-            // A stop can arrive after the stream is opened but before this worker starts.
-            if (audioStatus == AudioStatus.RECORD_STOPPING)
-            {
-                audioStatus = AudioStatus.AVAILABLE;
-                return null;
-            }
-            if (audioStatus != AudioStatus.RECORD_STARTING) return null;
-
-            audioFrameCount.set(0);
-            audioFrameBuffer.clear();
-            audioStatus = AudioStatus.RECORDING;
-        }
-        try
-        {
-            return audioFrameBuffer.recordAudio(length, new AudioFrameBuffer.AudioManagerHost()
-            {
-                @Override
-                public AudioStatus getStatus() { return audioStatus; }
-            });
-        }
-        finally
-        {
-            synchronized (this)
-            {
-                audioStatus = AudioStatus.AVAILABLE;
-            }
-        }
-    }
-
-    /**
-     * Requests to stop recording audio.
-     *
-     * The method just sets the value of @c getAudioStatus to @c RECORD_STOPPING. The AudioFrameBuffer
-     * class is responsible for checking this status and stop retrieving audio frames if a stop is
-     * requested.
-     */
-    public synchronized void stopAudioRecording()
-    {
-        if ((audioStatus == AudioStatus.RECORD_STARTING) || (audioStatus == AudioStatus.RECORDING))
-            audioStatus = AudioStatus.RECORD_STOPPING;
-    }
-
-    /**
-     * Finalizes recording audio.
-     *
-     * This method must be called after audio recording has stopped. It calls closeStreamIfIdle() to
-     * release the sub-stream if no longer required.
-     */
-    public synchronized void releaseAudioStream() { closeStreamIfIdle(subStream); }
-
-    /**
      * Retrieves the latest face image from the image buffer.
      *
      * @param   index           last-in, first-out index of face to face capture to retrieve
@@ -600,10 +489,47 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     }
 
     /**
+     * Starts streaming live audio.
+     *
+     * Call ensureStreamOpen() is called to open the sub stream for audio streaming if not already
+     * open. If successful, create a new AudioCapture instance and it to the active captures.
+     *
+     * @param   muted           specifies whether the capture starts muted
+     * @param   droppedFrames   optional shared counter for dropped frames
+     * @param   closeListener   optional callback invoked when the capture closes
+     *
+     * @return  AudioCapture instance on success, or @c null on failure
+     */
+    @Override
+    @Nullable
+    public synchronized AudioCapture openAudioStream(boolean muted, @Nullable AtomicLong droppedFrames, @Nullable AudioCapture.CloseListener closeListener)
+    {
+        if (BuildConfig.EMULATOR_MODE)
+        {
+            setError(BridgeResult.Code.NOT_AVAILABLE, "stream_open_failed", "microphone capture unavailable in emulator mode");
+            return null;
+        }
+
+        // Ensure the sub-stream is open. The capture mode and decode mode are not relevant for
+        // audio streaming. Return null on failure.
+        if (ensureStreamOpen(subStream, MapUtils.createMap(), null, null) < 0) return null;
+
+        AudioCapture capture = new AudioCapture(droppedFrames, closed ->
+        {
+            try { if (audioCaptures.remove(closed)) closeStreamIfIdle(subStream); }
+            finally { if (closeListener != null) closeListener.onClosed(closed); }
+        });
+
+        capture.setMuted(muted);
+        audioCaptures.add(capture);
+        return capture;
+    }
+
+    /**
      * Builds a data map containing camera manager status data.
      *
      * The returned map includes the camera name and status, the sub-stream and main stream status
-     * data, and the audio recording status.
+     * data, and the microphone stream status.
      *
      * @return  Java @c Map instance containing camera manager status data
      */
@@ -674,19 +600,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
      *
      * @return  @c true if audio device is available, @c false if audio device is not available
      */
-    public synchronized boolean isRecorderAvailable()
+    @Override
+    public boolean isAudioAvailable()
     {
-        return (audioStatus == AudioStatus.AVAILABLE);
-    }
-
-    /**
-     * Returns current audio status.
-     *
-     * @return  AudioStatus enumerator value specifying audio status
-     */
-    public AudioStatus getAudioStatus()
-    {
-        return audioStatus;
+        return isCameraAvailable();
     }
 
     /**
@@ -696,9 +613,9 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
      */
     public DataResult getError() { return error; }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Initializes the Sanbot camera.
@@ -767,9 +684,9 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     /**
      * Adds a new frame capture mode to the list of supported capture modes.
      *
-     * @param   channelType     Sanbot @c API channel type
-     * @param   captureType     capture type from which to create capture mode
-     * @param   pixelFormat     pixel format from which to create capture mode
+     * @param   channelType Sanbot @c API channel type
+     * @param   captureType capture type from which to create capture mode
+     * @param   pixelFormat pixel format from which to create capture mode
      */
     private void addCaptureMode(int channelType, int captureType, PixelFormat pixelFormat)
     {
@@ -881,23 +798,21 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     }
 
     /**
-      * Ensures the specified stream is open with compatible capture settings.
+     * Ensures the specified stream is open with compatible capture settings.
      *
-     * The requested or default capture mode and decode mode are selected first. If the stream is
-     * closed, it is opened immediately. If it is already open and actively in use, the existing
-     * stream can only be reused when both the capture mode and decode mode are compatible with the
-     * requested settings. If the stream is open but not currently in use, it is closed and reopened
-     * with the requested settings. If successful, the active video client count is incremented and
-     * the stream handle is returned.
+     * An active stream is reused if it matches each requested mode. An idle open stream is
+     * reused when neither mode is requested, or reopened with the requested settings. When
+     * opening a closed stream, missing modes are resolved to defaults. On success, increments
+     * the shared client count and returns the stream handle.
      *
      * @param   stream          Stream instance representing stream to open
      * @param   captureParams   optional frame capture parameters
-     * @param   captureMode     frame capture mode
-     * @param   decodeMode      frame decode mode
+     * @param   captureMode     requested frame capture mode, or @c null to accept the current mode
+     * @param   decodeMode      requested frame decode mode, or @c null to accept the current mode
      *
      * @return  stream handle if stream was successfully opened, or -1 on failure
      */
-    private long ensureStreamOpen(@NonNull Stream stream, Map<String, Object> captureParams, CaptureMode captureMode, DecodeMode decodeMode)
+    private long ensureStreamOpen(@NonNull Stream stream, Map<String, Object> captureParams, @Nullable CaptureMode captureMode, @Nullable DecodeMode decodeMode)
     {
         // Return error result if context or camera is not available.
         if (isCameraAvailable() == false)
@@ -907,27 +822,32 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         }
 
         long handle;
-        if (stream.isOpen == false)
+        if (stream.isOpen && ((stream.clientCount > 0) || ((captureMode == null) && (decodeMode == null))))
         {
-            // The stream is not open so it is opened.
-            if ((handle = openStream(stream, captureParams, captureMode, decodeMode)) < 0) return -1;
-        }
-        else if (stream.clientCount > 0)
-        {
-            // The stream is in use. Check if the requested frame capture parameters are compatible
-            // with current capture parameters. If not, return an error result.
-            if ((stream.captureMode.match(captureMode) == false) || (stream.decodeMode.match(decodeMode) == false))
+            if (((captureMode != null) && (stream.captureMode.match(captureMode) == false))
+                || ((decodeMode != null) && (stream.decodeMode.match(decodeMode) == false)))
             {
                 setError(BridgeResult.Code.NOT_READY, "stream_open_failed", "stream is already in use");
                 return -1;
             }
-            BridgeLog.info(TAG, "Using open stream for " + captureMode.channelName + " stream");
+            BridgeLog.info(TAG, "Using open stream for " + stream.captureMode.channelName + " stream");
             handle = stream.handle;
         }
         else
         {
-            // The idle stream is reconfigured for the requested capture.
-            closeStream(stream);
+            if (captureMode == null)
+            {
+                if (stream.isOpen) captureMode = stream.captureMode;
+                else if (stream == subStream) captureMode = defaultCaptureMode(StreamOption.SUB_STREAM, CAPTURE_TYPE_LIVE, CAPTURE_NAME_LIVE);
+                else captureMode = defaultCaptureMode(StreamOption.MAIN_STREAM, CAPTURE_TYPE_STILL, CAPTURE_NAME_STILL);
+                if (captureMode == null) return -1;
+            }
+            if (decodeMode == null)
+            {
+                decodeMode = selectDecodeMode(captureMode, captureParams);
+                if (decodeMode == null) return -1;
+            }
+            if (stream.isOpen) closeStream(stream);
             if ((handle = openStream(stream, captureParams, captureMode, decodeMode)) < 0) return -1;
         }
 
@@ -978,7 +898,9 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             closeStream(stream);
         }
 
-        int index = (streamCount.getAndIncrement() == 0) ? 0 : 1;
+        // The SDK uses the first free callback slot, including slot 0 after a stream closes.
+        Stream otherStream = (stream == subStream) ? mainStream : subStream;
+        int index = (otherStream.isOpen && otherStream.index == 0) ? 1 : 0;
         if ((handle < 0) || (stream.init(handle, index, captureMode, decodeMode, captureParams) == false))
         {
             setError(BridgeResult.Code.FAILURE, "stream_open_failure", "failed to open " + stream.name + " stream");
@@ -1091,6 +1013,17 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         return hdCameraManager.getVideoImage();
     }
 
+
+    /**
+     * Closes all audio captures.
+     */
+    private void closeAudioCaptures()
+    {
+        List<AudioCapture> captures = new ArrayList<>(audioCaptures);
+        audioCaptures.clear();
+        for (AudioCapture capture : captures) capture.close();
+    }
+
     /**
      * Publishes an event signaling the specified stream was opened.
      *
@@ -1136,7 +1069,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     /**
      * Returns a data map specifying the live video stream status.
      *
-     * @param stream    stream for which to return status data
+     * @param   stream          stream for which to return status data
      *
      * @return  Java @c Map instance containing status data
      */
@@ -1207,7 +1140,6 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             data.put("handle", subStream.handle);
             data.put("channel", StringUtils.unknownIfBlank(subStream.captureMode.channelName));
             data.put("openTime", subStream.openTime - System.currentTimeMillis() + "ms");
-            data.put("frameBuffer", audioFrameBuffer.buildStatusData());
         }
         return data;
     }
@@ -1215,7 +1147,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
     /**
      * Returns the name of the specified stream channel.
      *
-     * @param   channelType     Channel type defined in Sanbot SDK @c StreamOption class
+     * @param   channelType     channel type defined in Sanbot SDK @c StreamOption class
      *
      * @return  string containing channel name
      */
@@ -1240,9 +1172,9 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         BridgeLog.error(TAG, StringUtils.capitalize(error));
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** CLASS FrameListener ***
 
     /**
      * Listener for frame events from Sanbot @c HDCameraManager API.
@@ -1253,6 +1185,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
      */
     private final class FrameListener implements MediaStreamListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Callback method for video frame events.
          *
@@ -1284,22 +1220,29 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         /**
          * Callback method for audio frame events.
          *
-         * If audio recording is active the audio frame is copied to the audio frame buffer. Only
-         * frames received from the live stream are copied, audio frames from the snapshot stream
-         * are ignored.
+         * Frames from the live sub-stream are delivered to the recorder and streaming clients.
          *
          * @param   index       index of stream on which audio frame is received
          * @param   data        byte array containing audio frame data
          */
         public void getAudioStream(int index, @NonNull byte[] data)
         {
-            if ((index == subStream.index) && (subStream.handle >= 0))
+            if ((index == subStream.index) && (subStream.handle >= 0)
+                && (data.length > 0) && !audioCaptures.isEmpty())
             {
-                // Frame received on live stream.
-                if (audioStatus == AudioStatus.RECORDING) audioFrameBuffer.setData(data);
+                AudioCapture.Frame frame = new AudioCapture.Frame(audioSequence.getAndIncrement(),
+                    System.currentTimeMillis(), data.clone());
+                for (AudioCapture capture : audioCaptures)
+                {
+                    capture.enqueue(frame);
+                }
             }
         }
     }
+
+    //endregion
+
+    //region  *** CLASS FaceDetectListener ***
 
     /**
      * Listener for face detection events from Sanbot @c HDCameraManager API.
@@ -1309,6 +1252,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
      */
     private final class FaceDetectListener implements FaceRecognizeListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Callback method for face detection frame events.
          *
@@ -1342,6 +1289,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
                 if (eventHost != null) eventHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, BridgeProtocol.EVENT_FACE, data));
             }
         }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Parses raw face detection event data.
@@ -1377,6 +1328,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         }
     }
 
+    //endregion
+
+    //region *** CLASS Stream ***
+
     /**
      * Helper class for storing stream properties.
      *
@@ -1391,7 +1346,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         /** Stream handle. */
         private long handle = -1;
 
-        /** Stream index, specifies order in which streams were opened. */
+        /** SDK callback slot for the active stream. */
         private int index = -1;
 
         /** Frame capture mode. */
@@ -1423,7 +1378,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
          ******************************************************************************************/
 
         /**
-         * Constructs a new Stream instance.
+         * Creates a new Stream instance.
          *
          * Only the stream name is set,all remaining member variables are initialized when the
          * stream is opened or reset.
@@ -1434,7 +1389,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         }
 
         /*******************************************************************************************
-         * PUBLIC METHODS
+         * PRIVATE METHODS
          ******************************************************************************************/
 
         /**
@@ -1447,7 +1402,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
          * to @c true.
          *
          * @param   handle          stream handle
-         * @param   index           stream index, specifies order in which streams were opened
+         * @param   index           SDK callback slot
          * @param   captureMode     frame capture mode specifying sensor type and video mode
          * @param   decodeMode      frame decode mode (only relevant for depth and infrared data)
          * @param   cameraParams    active camera parameters
@@ -1544,6 +1499,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         }
     }
 
+    //endregion
+
+    //region *** CLASS CaptureMode ***
+
     /**
      * Helper class for storing frame capture mode properties
      *
@@ -1572,8 +1531,12 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         /** Pixel format. */
         private final PixelFormat pixelFormat;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new CaptureMode instance.
+         * Creates a new CaptureMode instance.
          *
          * The channel type and video mode are copied to member variables, the channel name matching
          * the specified channel type is set, and the mode id is set to the PixelFormat enumerator
@@ -1601,6 +1564,40 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             this.pixelFormat = pixelFormat;
             this.id = pixelFormat.name().toLowerCase();
         }
+
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
+        /**
+         * Returns a human-readable description of the capture mode.
+         *
+         * The description includes the picture resolution and the effective encoding...
+         *
+         * @return  string representation of the frame capture mode
+         */
+        @NonNull
+        public String toString()
+        {
+            String resolution;
+            switch (channelType)
+            {
+                case StreamOption.MAIN_STREAM:
+                    resolution = MAIN_STREAM_RESOLUTION;
+                    break;
+                case StreamOption.SUB_STREAM:
+                    resolution = SUB_STREAM_RESOLUTION;
+                    break;
+                default:
+                    resolution = null;
+            }
+            if (resolution != null) return resolution + ", " + pixelFormat.toString() + " encoding";
+            else return "invalid";
+        }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Returns a new CaptureMode instance.
@@ -1636,33 +1633,11 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
 
             return (id.equalsIgnoreCase(captureMode.id));
         }
-
-        /**
-         * Returns a human-readable description of the capture mode.
-         *
-         * The description includes the picture resolution and the effective encoding...
-         *
-         * @return  string representation of the frame capture mode
-         */
-        @NonNull
-        public String toString()
-        {
-            String resolution;
-            switch (channelType)
-            {
-                case StreamOption.MAIN_STREAM:
-                    resolution = MAIN_STREAM_RESOLUTION;
-                    break;
-                case StreamOption.SUB_STREAM:
-                    resolution = SUB_STREAM_RESOLUTION;
-                    break;
-                default:
-                    resolution = null;
-            }
-            if (resolution != null) return resolution + ", " + pixelFormat.toString() + " encoding";
-            else return "invalid";
-        }
     }
+
+    //endregion
+
+    //region *** CLASS DecodeMode ***
 
     /**
      * Helper class for storing frame decode mode properties.
@@ -1687,14 +1662,18 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         /** Image type. */
         private final Image.Type imageType;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new DecodeMode instance.
+         * Creates a new DecodeMode instance.
          *
          * The mode id is set to @c DECODE_COLOR, the image type is set to match the pixel format
          * specified by the frame capture mode.
          *
-         * @param   captureMode     capture mode
-         * @param   ignoredCaptureParams   optional frame capture parameters (unused)
+         * @param   captureMode         capture mode
+         * @param   ignoredCaptureParams    optional frame capture parameters (unused)
          */
         private DecodeMode(@NonNull CaptureMode captureMode, Map<String, Object> ignoredCaptureParams)
         {
@@ -1711,6 +1690,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
                     imageType = null;
             }
         }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Creates and validates a new DecodeMode instance.
@@ -1746,6 +1729,10 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         }
     }
 
+    //endregion
+
+    //region *** ENUMERATOR PixelFormat ***
+
     /**
      * Enumerates available video modes.
      *
@@ -1768,7 +1755,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
          * The video decode type must be one of the values defined by the Sanbot SDK @c StreamOption
          * class.
          *
-         * @param decodeType        video frame decode type
+         * @param   decodeType      video frame decode type
          */
         PixelFormat(int decodeType)
         {
@@ -1782,4 +1769,6 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
          */
         private int getDecodeType() { return decodeType; }
     }
+
+    //endregion
 }

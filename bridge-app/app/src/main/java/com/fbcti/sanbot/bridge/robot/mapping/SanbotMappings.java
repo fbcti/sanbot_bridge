@@ -4,7 +4,6 @@
  */
 package com.fbcti.sanbot.bridge.robot.mapping;
 
-import android.media.AudioManager;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 
@@ -32,26 +31,24 @@ import java.util.Locale;
  * All methods in this class are declared @c public @c static, except for the constructor which is
  * declared @c private to prevent an instance of the class to be created.
  *
- * @version     1.0.001
- * @date        22 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class SanbotMappings
 {
-    /** Android TTS stream id used by robot audio output on older SDKs. */
-    private static final int AUDIO_STREAM_TTS = 9;
-
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /** Private constructor preventing utility class instantiation. */
     private SanbotMappings() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Maps bridge protocol direction name to Sanbot SDK @c RelativeAngleHeadMotion action value.
@@ -199,7 +196,7 @@ public final class SanbotMappings
     /**
      * Maps bridge protocol arms side name to Sanbot SDK @c AbsoluteAngleWingMotion part value.
      *
-     * @param   side           bridge protocol arms side name
+     * @param   side            bridge protocol arms side name
      *
      * @return  Sanbot SDK 'wing part' as @c Byte value, or @c null if @p direction is invalid
      */
@@ -224,7 +221,7 @@ public final class SanbotMappings
     /**
      * Maps bridge protocol side name to Sanbot SDK @c RelativeAngleWingMotion part value.
      *
-     * @param   side           bridge protocol arms side name
+     * @param   side            bridge protocol arms side name
      *
      * @return  Sanbot SDK 'wing part' as @c Byte value, or @c null if @p direction is invalid
      */
@@ -631,7 +628,7 @@ public final class SanbotMappings
     /**
      * Converts Sanbot SDK alarm type code to human readable alarm type name.
      *
-     * @param   type        numerical alarm type
+     * @param   type            numerical alarm type
      *
      * @return  human-readable alarm type name
      */
@@ -689,69 +686,6 @@ public final class SanbotMappings
     }
 
     /**
-     * Returns an Android audio stream type name matching the numerical stream type.
-     *
-     * @param   streamType      Android audio stream type
-     *
-     * @return  human-readable stream name
-     */
-    public static String toAudioStream(int streamType)
-    {
-        switch (streamType)
-        {
-            case AUDIO_STREAM_TTS:
-                return BridgeProtocol.STREAM_TTS;
-            case AudioManager.STREAM_SYSTEM:
-                return BridgeProtocol.STREAM_SYSTEM;
-            case AudioManager.STREAM_ALARM:
-                return BridgeProtocol.STREAM_ALARM;
-            case AudioManager.STREAM_VOICE_CALL:
-                return BridgeProtocol.STREAM_VOICE_CALL;
-            case AudioManager.STREAM_RING:
-                return BridgeProtocol.STREAM_RING;
-            case AudioManager.STREAM_NOTIFICATION:
-                return BridgeProtocol.STREAM_NOTIFICATION;
-            case AudioManager.STREAM_MUSIC:
-            default:
-                return BridgeProtocol.STREAM_MUSIC;
-        }
-    }
-
-    /**
-     * Returns an numerical stream type matching the Android stream type name.
-     *
-     * @param   streamTypeName  audio stream type name
-     *
-     * @return  numerical stream type, or @c null if specified stream type name is invalid
-     */
-    @Nullable
-    public static Integer toAudioStreamType(String streamTypeName)
-    {
-        String normalized = StringUtils.normalize(streamTypeName);
-        if (normalized == null) return null;
-
-        switch (normalized)
-        {
-            case "music":
-                return AudioManager.STREAM_MUSIC;
-            case "tts":
-                return AUDIO_STREAM_TTS;
-            case "system":
-                return AudioManager.STREAM_SYSTEM;
-            case "alarm":
-                return AudioManager.STREAM_ALARM;
-            case "voice_call":
-                return AudioManager.STREAM_VOICE_CALL;
-            case "ring":
-                return AudioManager.STREAM_RING;
-            case "notification":
-                return AudioManager.STREAM_NOTIFICATION;
-            default:
-                return null;
-        }
-    }
-
-    /**
      * Returns an touch sensor name matching the numerical sensor id.
      *
      * @param   sensorId        numerical sensor id
@@ -776,4 +710,6 @@ public final class SanbotMappings
     {
         return (sensorId == 1) ? "pir_front" : (sensorId == 2) ? "pir_back" : "invalid_sensor";
     }
+
+    //endregion
 }

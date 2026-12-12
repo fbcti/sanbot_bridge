@@ -64,10 +64,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * by the camera.
  * @endparblock
  *
- * @version     1.0.001
- * @date        2 Sep 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 @SuppressWarnings("deprecation")
 public final class AndroidCameraManager implements BridgeCameraManager
@@ -159,12 +162,10 @@ public final class AndroidCameraManager implements BridgeCameraManager
     /** Last reported error. */
     private volatile DataResult error = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new AndroidCameraManager instance.
+     * Creates a new AndroidCameraManager instance.
      *
      * The base class constructor is called to copy the event host to a member variable.
      *
@@ -179,9 +180,9 @@ public final class AndroidCameraManager implements BridgeCameraManager
         this.eventHost = eventHost;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Initializes the camera manager.
@@ -508,9 +509,9 @@ public final class AndroidCameraManager implements BridgeCameraManager
      */
     public DataResult getError() { return error; }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Initializes the Android camera.
@@ -584,7 +585,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
      * preview is required even though its resolution is not relevant the smallest available preview
      * size is chosen.
      *
-     * @param   camera      Android @c Camera API instance whose capabilities are queried
+     * @param   camera          Android @c Camera API instance whose capabilities are queried
      */
     private void initCaptureModes(Camera camera)
     {
@@ -663,8 +664,8 @@ public final class AndroidCameraManager implements BridgeCameraManager
      * The supported frame capture mode for the specified fram capture type with the largest frame 
      * width not exceeding the configured maximum value is returned.
      *
-     * @param   captureType      frame capture type for which to return default frame capture mode
-     * @param   captureName      name of frame capture type (for logging purposes only)
+     * @param   captureType     frame capture type for which to return default frame capture mode
+     * @param   captureName     name of frame capture type (for logging purposes only)
      *
      * @return  default frame capture mode, or @c null if no capture mode is available
      */
@@ -949,8 +950,8 @@ public final class AndroidCameraManager implements BridgeCameraManager
      * the auto exposure lock feature is supported, the @c exposure-lock parameter is retrieved and
      * copied to the camera parameters.
      *
-     * @param captureParams     optional frame capture parameters
-     * @param cameraParams      camera parameters
+     * @param   captureParams   optional frame capture parameters
+     * @param   cameraParams    camera parameters
      */
     private void setExposure(Map<String, Object> captureParams, @NonNull Camera.Parameters cameraParams)
     {
@@ -975,8 +976,8 @@ public final class AndroidCameraManager implements BridgeCameraManager
      * The color effect is specified by the @c effect parameter. If the value is not one of the
      * supported values it is not set.
      *
-     * @param captureParams     optional frame capture parameters
-     * @param cameraParams      camera parameters
+     * @param   captureParams   optional frame capture parameters
+     * @param   cameraParams    camera parameters
      */
     public void setColorEffect(Map<String, Object> captureParams, @NonNull Camera.Parameters cameraParams)
     {
@@ -1004,8 +1005,8 @@ public final class AndroidCameraManager implements BridgeCameraManager
      * supported zoom values. The index of the values closest to the specified percentage is
      * selected.
      *
-     * @param captureParams     optional frame capture parameters
-     * @param cameraParams      camera parameters
+     * @param   captureParams   optional frame capture parameters
+     * @param   cameraParams    camera parameters
      */
     public void setZoom(Map<String, Object> captureParams, @NonNull Camera.Parameters cameraParams)
     {
@@ -1039,6 +1040,8 @@ public final class AndroidCameraManager implements BridgeCameraManager
      *
      * The active video-client count is decremented. When there are no more clients closeStream() is
      * called to tear down the shared stream.
+     *
+     * @param   stream          stream to close if no longer in use
      */
     private synchronized void closeStreamIfIdle(@NonNull Stream stream)
     {
@@ -1243,7 +1246,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
     /**
      * Returns a data map specifying the live video stream status.
      *
-     * @param stream    stream for which to return status data
+     * @param   stream          stream for which to return status data
      *
      * @return  Java @c Map instance containing status data
      */
@@ -1319,9 +1322,9 @@ public final class AndroidCameraManager implements BridgeCameraManager
         BridgeLog.error(TAG, StringUtils.capitalize(error));
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS LiveFrameListener ***
 
     /**
      * Listener for live frame events from Android @c Camera API.
@@ -1331,6 +1334,10 @@ public final class AndroidCameraManager implements BridgeCameraManager
      */
     private class LiveFrameListener implements Camera.PreviewCallback
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Callback method handling incoming live frames.
          *
@@ -1365,6 +1372,10 @@ public final class AndroidCameraManager implements BridgeCameraManager
         }
     }
 
+    //endregion
+
+    //region *** CLASS StillFrameListener ***
+
     /**
      * Listener for still frame events from Android @c Camera API.
      *
@@ -1379,20 +1390,28 @@ public final class AndroidCameraManager implements BridgeCameraManager
         /** Latch to be released if frame is received. */
         private final CountDownLatch frameReady;
 
+        /*******************************************************************************************
+         * CONSTUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new StillFrameListener instance.
+         * Creates a new StillFrameListener instance.
          *
          * The supplied frame buffer is used to return the captured image bytes, and the supplied
          * latch is released when the picture callback is invoked.
          *
-         * @param   frameBuffer     buffer used to return captured image data
-         * @param   frameReady      latch released when image data has been received
+         * @param   frameBuffer buffer used to return captured image data
+         * @param   frameReady  latch released when image data has been received
          */
         private StillFrameListener(AtomicReference<byte[]> frameBuffer, CountDownLatch frameReady)
         {
             this.frameBuffer = frameBuffer;
             this.frameReady = frameReady;
         }
+
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
 
         /**
          * Callback method handling received still image frame.
@@ -1410,6 +1429,10 @@ public final class AndroidCameraManager implements BridgeCameraManager
             frameReady.countDown();
         }
     }
+
+    //endregion
+
+    //region *** CLASS Stream ***
 
     /**
      * Helper class for storing stream properties.
@@ -1460,7 +1483,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
          ******************************************************************************************/
 
         /**
-         * Constructs a new Stream instance.
+         * Creates a new Stream instance.
          *
          * Only the stream name is set,all remaining member variables are initialized when the
          * stream is opened or reset.
@@ -1473,7 +1496,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
         }
 
         /*******************************************************************************************
-         * PRIVATE METHODS
+         * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 
         /**
@@ -1513,6 +1536,10 @@ public final class AndroidCameraManager implements BridgeCameraManager
 
             return isOpen;
         }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Releases this Stream instance.
@@ -1558,7 +1585,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
          * frame size, and when available selected camera parameters such as focal length, exposure,
          * zoom, white balance, color effect, and scene mode.
          *
-         * @param cameraParams      active camera parameters
+         * @param   cameraParams    active camera parameters
          *
          * @return  Java @c Map instance containing capture metadata
          */
@@ -1586,6 +1613,10 @@ public final class AndroidCameraManager implements BridgeCameraManager
             return data;
         }
     }
+
+    //endregion
+
+    //region *** CLASS CaptureMode ***
 
     /**
      * Helper class for storing frame capture mode properties.
@@ -1619,15 +1650,19 @@ public final class AndroidCameraManager implements BridgeCameraManager
          */
         private final Camera.Size pictureSize;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new CaptureMode instance.
+         * Creates a new CaptureMode instance.
          *
          * The mode id is derived from the picture frame resolution. The capture type, preview size,
          * and picture size are copied to member variables.
          *
-         * @param   captureType     frame capture type (live or still capture)
-         * @param   previewSize     preview frame size
-         * @param   pictureSize     picture frame size
+         * @param   captureType frame capture type (live or still capture)
+         * @param   previewSize preview frame size
+         * @param   pictureSize picture frame size
          */
         private CaptureMode(int captureType, @NonNull Camera.Size previewSize, @NonNull Camera.Size pictureSize)
         {
@@ -1637,15 +1672,41 @@ public final class AndroidCameraManager implements BridgeCameraManager
             this.pictureSize = pictureSize;
         }
 
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
+        /**
+         * Returns a human-readable description of the capture mode.
+         *
+         * The description includes the picture resolution and the effective encoding...
+         *
+         * @return  string representation of the frame capture mode
+         */
+        @NonNull
+        public String toString()
+        {
+            String resolution = String.format("%dx%d", pictureSize.width, pictureSize.height);
+            switch (captureType)
+            {
+                case CAPTURE_TYPE_LIVE:
+                    return resolution + ", YUV encoding";
+                case CAPTURE_TYPE_STILL:
+                    return resolution + ", JPG encoding";
+                default:
+                    return resolution;
+            }
+        }
+
         /**
          * Creates and validates a new frame capture mode.
          *
          * A new @c CaptureMode instance is returned only if a valid mode id can be derived from the
          * supplied picture size.
          *
-         * @param   captureType         frame capture type for which this mode can be used
-         * @param   previewSize         preview frame size
-         * @param   pictureSize         picture frame size
+         * @param   captureType     frame capture type for which this mode can be used
+         * @param   previewSize     preview frame size
+         * @param   pictureSize     picture frame size
          *
          * @return  CaptureMode instance, or @c null if the frame capture mode is not valid
          */
@@ -1672,28 +1733,11 @@ public final class AndroidCameraManager implements BridgeCameraManager
                 && (id.equalsIgnoreCase(captureMode.id)));
         }
 
-        /**
-         * Returns a human-readable description of the capture mode.
-         *
-         * The description includes the picture resolution and the effective encoding...
-         *
-         * @return  string representation of the frame capture mode
-         */
-        @NonNull
-        public String toString()
-        {
-            String resolution = String.format("%dx%d", pictureSize.width, pictureSize.height);
-            switch (captureType)
-            {
-                case CAPTURE_TYPE_LIVE:
-                    return resolution + ", YUV encoding";
-                case CAPTURE_TYPE_STILL:
-                    return resolution + ", JPG encoding";
-                default:
-                    return resolution;
-            }
-        }
     }
+
+    //endregion
+
+    //region *** CLASS DecodeMode ***
 
     /**
      * Helper class for storing frame decode mode properties.
@@ -1723,15 +1767,19 @@ public final class AndroidCameraManager implements BridgeCameraManager
         /** Image type. */
         private final Image.Type imageType;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new DecodeMode instance.
+         * Creates a new DecodeMode instance.
          *
          * The decode mode is derived from the selected capture mode. For live capture the stored
          * image type is @c YUV_NV21; for still capture it is @c JPEG. The stored width and height
          * match the selected picture size.
          *
-         * @param   captureMode            selected capture mode
-         * @param   ignoredParams          optional frame capture parameters (unused)
+         * @param   captureMode     selected capture mode
+         * @param   ignoredParams   optional frame capture parameters (unused)
          */
         private DecodeMode(@NonNull CaptureMode captureMode, Map<String, Object> ignoredParams)
         {
@@ -1740,6 +1788,10 @@ public final class AndroidCameraManager implements BridgeCameraManager
             height = captureMode.pictureSize.height;
             imageType = (captureMode.captureType == CAPTURE_TYPE_LIVE) ? Image.Type.YUV_NV21 : Image.Type.JPEG;
         }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Creates and validates a new decode mode.
@@ -1775,4 +1827,6 @@ public final class AndroidCameraManager implements BridgeCameraManager
             return ((decodeMode.id == id) && (decodeMode.imageType == imageType));
         }
     }
+
+    //endregion
 }

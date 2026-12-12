@@ -25,10 +25,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * classes that extend the Sanbot SDK BindBaseActivity class. This helper class wraps calls to those
  * methods so they are executed from the BridgeMainActivity instance UI thread.
  *
- * @version     1.0.001
- * @date        5 Sep 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 final class BridgeSpeechHost
 {
@@ -44,19 +47,17 @@ final class BridgeSpeechHost
     /** Sanbot SDK @c SpeechManager class. */
     private volatile SpeechManager speechManager;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new BridgeSpeechHost instance.
+     * Creates a new BridgeSpeechHost instance.
      *
      * The reference to the BridgeMainActivity instance is copied to a member variable if not
      * @c null. If @c null, an exception is thrown.
      *
      * @param   activity        activity that owns this speech host
      *
-     * @throws  IllegalArgumentException    thrown when @p activity is @c null
+     * @throws  IllegalArgumentException    thrown if    @p activity is @c null
      */
     BridgeSpeechHost(BridgeMainActivity activity)
     {
@@ -64,9 +65,9 @@ final class BridgeSpeechHost
         this.activity = activity;
     }
 
-    /***********************************************************************************************
-     * PACKAGE-PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PACKAGE-PRIVATE METHODS ***
 
     /**
      * Copies Sanbot @c SpeechManager API to a member variable.
@@ -115,17 +116,12 @@ final class BridgeSpeechHost
         if (BuildConfig.EMULATOR_MODE) return DataResult.emulated("emulator");
         if (speechManager == null) return DataResult.notavailable(FuncConstant.SPEECH_MANAGER);
 
-        return runSpeechCall(new SpeechCall()
-        {
-            @Override
-            public OperationResult run()
-            {
-                if (languageType == null) return speechManager.doWakeUp();
+        return runSpeechCall(() -> {
+            if (languageType == null) return speechManager.doWakeUp();
 
-                WakeUpOption wakeUpOption = new WakeUpOption();
-                wakeUpOption.setLanguageType(languageType);
-                return speechManager.doWakeUp(wakeUpOption);
-            }
+            WakeUpOption wakeUpOption = new WakeUpOption();
+            wakeUpOption.setLanguageType(languageType);
+            return speechManager.doWakeUp(wakeUpOption);
         });
     }
 
@@ -152,9 +148,9 @@ final class BridgeSpeechHost
         });
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** PRIVATE METHODS ***
 
     /**
      * Runs a Sanbot SDK speech call on the main activity user interface thread.
@@ -163,7 +159,7 @@ final class BridgeSpeechHost
      * method is called. If not, the BridgeMainActivity instance is requested to execute
      * runSpeechCallSafely() instead.
      *
-     * @param   speechCall      speech call to run
+     * @param   speechCall      speech call to execute
      *
      * @return  DataResult instance containing speech call result
      */
@@ -203,7 +199,7 @@ final class BridgeSpeechHost
     /**
      * Executes the specified speech call.
      *
-     * @param   speechCall      speech call to execute
+     * @param   speechCall  speech call to execute
      *
      * @return operation result
      */
@@ -220,9 +216,9 @@ final class BridgeSpeechHost
         }
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** INTERFACE SpeechCall ***
 
     /**
      * Defines BridgeSpeechHost request callback contract.
@@ -239,4 +235,6 @@ final class BridgeSpeechHost
          */
         OperationResult run();
     }
+
+    //endregion
 }

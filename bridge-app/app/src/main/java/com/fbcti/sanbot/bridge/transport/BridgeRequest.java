@@ -4,6 +4,8 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
+import android.support.annotation.NonNull;
+
 import com.google.gson.JsonElement;
 
 import java.nio.charset.StandardCharsets;
@@ -14,14 +16,15 @@ import java.nio.charset.StandardCharsets;
  * Instances are created from messages received by a transport and passed to the service for
  * handling. The request object is immutable - all members are declared @c final.
  *
- * @version     1.0.006
- * @date        21 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: preserve request data exactly as supplied by the transport (1.0.006)
- * - NEW: added size() method to return payload size
+ * - code refactor (1.1.001)
+ * - preserve request data exactly as supplied by the transport (1.0.006)
+ * - added size() method to return payload size (1.0.006)
  */
 public final class BridgeRequest
 {
@@ -43,12 +46,10 @@ public final class BridgeRequest
     /** Request payload. */
     public final JsonElement payload;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new BridgeRequest instance.
+     * Creates a new BridgeRequest instance.
      *
      * The request parameters are copied to member variables. The payload represents the request's
      * @c data field and is copied without normalizing or otherwise changing its contents. Protocol
@@ -74,6 +75,10 @@ public final class BridgeRequest
         this.payload = (payload == null) ? null : payload.deepCopy();
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
      * @name    Public Static Factory Methods
      * @{ 
@@ -91,6 +96,8 @@ public final class BridgeRequest
      * @param   module          robot module to send request to
      * @param   action          requested action
      * @param   payload         request payload
+     *
+     * @return  BridgeRequest instance
      */
     public static BridgeRequest create(Protocol protocol, String id, String type, String module, String action, JsonElement payload)
     {
@@ -101,10 +108,6 @@ public final class BridgeRequest
     }
 
     /** @} */
-
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
 
     /**
      * Returns the size of the message payload.
@@ -121,6 +124,8 @@ public final class BridgeRequest
      *
      * @return  formatted request name
      */
+    @Override
+    @NonNull
     public String toString()
     {
         String s1 = ((type != null) && (type.isEmpty() == false)) ? type: "";
@@ -129,16 +134,18 @@ public final class BridgeRequest
         return String.format("%s:%s:%s", s1, s2, s3);
     }
 
-    /***********************************************************************************************
-     * ENUMERATORS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** ENUMERATOR Protocol ***
 
     /**
-     * Specifies transport protocol.
+     * Enumerates transport protocol.
      */
     public enum Protocol
     {
         REST,                                   ///< REST protocol.
         WEBSOCKET                               ///< WebSocket protocol.
     }
+
+    //endregion
 }

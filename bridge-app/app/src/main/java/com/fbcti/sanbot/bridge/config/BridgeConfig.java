@@ -51,147 +51,100 @@ import java.util.Map;
  * - @c sensorParams - Sanbot hardware sensor parameters
  * - @c ttsParams - speech synthesis parameters
  *
- * @version     1.0.003
- * @date        10 Jul 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - ADD: setting specifying if Zigbee is enabled (1.1.003)
+ * - code refactor (1.1.001)
+ * - setting specifying if Zigbee is enabled (1.0.003)
  */
 public final class BridgeConfig
 {
-    /**
-     * Source label used for log messages.
-     */
+    /** Source label used for log messages. */
     private static final String TAG = "BridgeConfig";
 
-    /**
-     * Instance of class for serializing/deserializing JSON objects.
-     */
+    /** Instance of class for serializing/deserializing JSON objects. */
     private static final Gson gson = new Gson();
 
     /**
-     * Configuration file name. The file is located in the application's private storage.
+     * Configuration file name. 
+     * 
+     * The file is located in the application's private storage.
      */
     private static final String BRIDGE_CONFIG_FILE = "config.json";
 
-    /**
-     * Default friendly robot name.
-     */
+    /** Default friendly robot name. */
     private static final String DEFAULT_ROBOT_NAME = "Sanbot";
 
-    /**
-     * Default HTTP listener port.
-     */
+    /** Default HTTP listener port. */
     private static final int DEFAULT_HTTP_PORT = 8088;
 
-    /**
-     * Default API authorization key.
-     */
+    /** Default API authorization key. */
     private static final String DEFAULT_API_KEY = "sanbot-bridge";
 
-    /**
-     * Default value of flag specifying if speech recognition is enabled.
-     */
+    /** Default value of flag specifying if speech recognition is enabled. */
     private static final boolean DEFAULT_ENABLE_ASR = false;
 
-    /**
-     * Default value of flag specifying if face detection is enabled.
-     */
+    /** Default value of flag specifying if face detection is enabled. */
     private static final boolean DEFAULT_ENABLE_FACE_DETECTION = true;
 
-    /**
-     * Default value of flag specifying if alarm detection is enabled.
-     */
+    /** Default value of flag specifying if alarm detection is enabled. */
     private static final boolean DEFAULT_ENABLE_ALARM_DETECTION = true;
 
-    /**
-     * Default value of flag specifying if Zigbee is enabled.
-     */
+    /** Default value of flag specifying if Zigbee is enabled. */
     private static final boolean DEFAULT_ENABLE_ZIGBEE = true;
 
-    /**
-     * Default camera name.
-     */
+    /** Default camera name. */
     private static final String DEFAULT_CAMERA_NAME = BridgeCameraUnit.DEFAULT_CAMERA_NAME;
 
-    /**
-     * Default speech synthesis platform name.
-     */
+    /** Default speech synthesis platform name. */
     private static final String DEFAULT_TTS_NAME = BridgeTtsUnit.DEFAULT_TTS_NAME;
 
-    /**
-     * Application context used to resolve the private configuration file path.
-     */
+    /** Application context used to resolve the private configuration file path. */
     private transient final Context context;
 
-    /**
-     * String specifying friendly robot name.
-     */
+    /** String specifying friendly robot name. */
     private String robotName;
 
-    /**
-     * Integer specifying HTTP listener port.
-     */
+    /** Integer specifying HTTP listener port. */
     private Integer httpPort;
 
-    /**
-     * String specifying API authorization key.
-     */
+    /** String specifying API authorization key. */
     private String apiKey;
 
-    /**
-     * String specifying name of active speech synthesis platform.
-     */
+    /** String specifying name of active speech synthesis platform. */
     private String ttsName;
 
-    /**
-     * Flag specifying if speech recognition is enabled.
-     */
+    /** Flag specifying if speech recognition is enabled. */
     private Boolean enableAsr;
 
-    /**
-     * Flag specifying if alarm detection is enabled.
-     */
+    /** Flag specifying if alarm detection is enabled. */
     private Boolean enableAlarmDetection;
 
-    /**
-     * Flag specifying if face detection is enabled.
-     */
+    /** Flag specifying if face detection is enabled. */
     private Boolean enableFaceDetection;
 
-    /**
-     * Flag specifying Zigbee unit is enabled.
-     */
+    /** Flag specifying Zigbee unit is enabled. */
     private Boolean enableZigbee;
 
-    /**
-     * String specifying name of active camera.
-     */
+    /** String specifying name of active camera. */
     private String cameraName;
 
-    /**
-     * Instance of embedded class managing camera parameters.
-     */
+    /** Instance of embedded class managing camera parameters. */
     private CameraConfig cameras = new CameraConfig();
 
-    /**
-     * Instance of embedded class managing Sanbot hardware sensor parameters.
-     */
+    /** Instance of embedded class managing Sanbot hardware sensor parameters. */
     private SensorParams sensorParams = new SensorParams();
 
-    /**
-     * Instance of embedded class managing speech synthesis parameters.
-     */
+    /** Instance of embedded class managing speech synthesis parameters. */
     private TtsParams ttsParams = new TtsParams();
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new BridgeConfig instance with default setting values.
+     * Creates a new BridgeConfig instance with default setting values.
      *
      * The application context reference is copied to a member variable, and setDefault() is called
      * to set default configuration settings.
@@ -215,10 +168,9 @@ public final class BridgeConfig
         this.context = appContext;
         setDefaults();
     }
+    //endregion
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //region *** PUBLIC METHODS ***
 
     /**
      * Copies settings from existing BridgeConfig instance.
@@ -265,7 +217,7 @@ public final class BridgeConfig
             return save();
         }
 
-        // Retrieve JSON string containing confiurtion data.
+        // Retrieve JSON string containing configuration data.
         String jsonObject = get();
         if (jsonObject == null) return false;
 
@@ -428,7 +380,7 @@ public final class BridgeConfig
     /**
      * Returns parameters for specified camera.
      *
-     * @param   cameraName      name of camera for which to return parameters
+     * @param   cameraName  name of camera for which to return parameters
      *
      * @return  instance of Java @c Map class containing configured parameters
      */
@@ -535,7 +487,7 @@ public final class BridgeConfig
     /**
      * Sets HTTP listener port.
      *
-     * @param   httpPort    HTTP listener port
+     * @param   httpPort        HTTP listener port
      *
      * If @p httpPort is not a valid HTTP listener port and the HTTP listener port has not yet been
      * set the default value is set instead.
@@ -590,7 +542,7 @@ public final class BridgeConfig
     /**
      * Sets flag specifying if alarm detection is enabled.
      *
-     * @param   flag            flag specifying if alarm detection is enabled
+     * @param   flag        flag specifying if alarm detection is enabled
      *
      * If @p flag is not a boolean and the flag has not yet been set the default value is set
      * instead.
@@ -737,8 +689,7 @@ public final class BridgeConfig
     /**
      * Reloads parameters for specified sensor or group os sensors from the configuration file.
      *
-     * @param   sensorName      name of speech sensor or group os sensors for which to reload
-     *                          parameters
+     * @param   sensorName      name of sensor or group of sensors for which to reload parameters
      *
      * @return  @c true if parameters were reloaded, @c false if @p sensorName is invalid
      */
@@ -855,9 +806,9 @@ public final class BridgeConfig
         return (StringUtils.isBlank(apiKey) == false);
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Reverts all configuration settings to their default values.
@@ -913,7 +864,7 @@ public final class BridgeConfig
      *
      * @return  string containing file content
      *
-     * @throws  IOException thrown if file could not be read
+     * @throws  IOException     thrown if file could not be read
      */
     @NonNull
     private String readTextFile(File file) throws IOException
@@ -934,9 +885,9 @@ public final class BridgeConfig
      * @param   file            file to write
      * @param   text            text to write
      *
-     * @throws  IOException thrown if file could not be written
+     * @throws  IOException     thrown if file could not be written
      */
-    private void writeTextFile(File file, String text) throws IOException
+    private void writeTextFile(@NonNull File file, String text) throws IOException
     {
         File parent = file.getParentFile();
         if ((parent != null) && (parent.exists() == false) && (parent.mkdirs() == false))
@@ -951,9 +902,9 @@ public final class BridgeConfig
         }
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS AbstractParam ***
 
     /**
      * Abstract class for storing parameters grouped into named sections.
@@ -1101,6 +1052,10 @@ public final class BridgeConfig
         protected void normalizeParams(Map<String, Object> sectionParams) {}
     }
 
+    //endregion
+
+    //region *** CLASS SensorParams ***
+
     /**
      * Stores parameters for supported sensors or group of sensors.
      *
@@ -1116,7 +1071,7 @@ public final class BridgeConfig
          ******************************************************************************************/
 
         /**
-         * Constructs new SensorParams instance.
+         * Creates new SensorParams instance.
          *
          * The initTtsParams() method is called for each supported sensor or group of sensors to
          * create a set of default parameters.
@@ -1162,8 +1117,8 @@ public final class BridgeConfig
          *
          * @return  Java @c Map instance containing default parameters
          */
-        @NonNull
         @Override
+        @NonNull
         protected Map<String, Object> initTtsParams()
         {
             Map<String, Object> settings = new LinkedHashMap<>();
@@ -1176,7 +1131,7 @@ public final class BridgeConfig
          *
          * If the @c enable parameter is not present it is added with value @c false.
          *
-         * @param   settings        sensor settings map to normalize
+         * @param   settings    sensor settings map to normalize
          */
         @Override
         protected void normalizeParams(@NonNull Map<String, Object> settings)
@@ -1185,11 +1140,14 @@ public final class BridgeConfig
         }
     }
 
+    //endregion
+
+    //region *** CLASS CameraConfig ***
+
     /**
      * Stores parameters for supported cameras.
      *
-     * This class contains a CameraParams instance for each
-     * supported camera.
+     * This class contains a CameraParams instance for each supported camera.
      */
     static final class CameraConfig
     {
@@ -1204,7 +1162,7 @@ public final class BridgeConfig
          ******************************************************************************************/
 
         /**
-         * Constructs a new CameraConfig instance.
+         * Creates a new CameraConfig instance.
          *
          * The parameters for each supported camera are initialized by calling initCameraConfig().
          */
@@ -1264,7 +1222,7 @@ public final class BridgeConfig
         /**
          * Returns the parameters for the specified camera.
          *
-         * @param   cameraName      name of camera for which to return parameters
+         * @param   cameraName  name of camera for which to return parameters
          *
          * @return  Java @c Map instance containing parameters
          *
@@ -1312,7 +1270,7 @@ public final class BridgeConfig
         /**
          * Resets the parameters for the specified camera.
          *
-         * @param   cameraName      name of camera for which to reset parameters
+         * @param   cameraName  name of camera for which to reset parameters
          *
          * @return  @c true if parameters were successfully reset
          */
@@ -1327,8 +1285,8 @@ public final class BridgeConfig
         /**
          * Returns the parameters for the specified camera sensor.
          *
-         * @param   cameraName      name of camera for which to return parameters
-         * @param   sensorName      name of sensor for which to return parameters
+         * @param   cameraName  name of camera for which to return parameters
+         * @param   sensorName  name of sensor for which to return parameters
          *
          * @return  Java @c Map instance containing parameters
          *
@@ -1376,8 +1334,8 @@ public final class BridgeConfig
         /**
          * Resets the parameters for the specified camera sensor.
          *
-         * @param   cameraName      name of camera for which to reset parameters
-         * @param   sensorName      name of sensor for which to reset parameters
+         * @param   cameraName   name of camera for which to reset parameters
+         * @param   sensorName   name of sensor for which to reset parameters
          *
          * @return  @c true if parameters were successfully reset
          */
@@ -1405,9 +1363,9 @@ public final class BridgeConfig
             return (validated != null) ? cameras.get(validated) : null;
         }
 
-        /*******************************************************************************************
-         * CLASSES / ENUMERATORS / INTERFACES
-         ******************************************************************************************/
+        //endregion
+
+        //region *** CLASS CameraParams ***
 
         /**
          * Stores parameters for supported cameras.
@@ -1428,7 +1386,7 @@ public final class BridgeConfig
              **************************************************************************************/
 
             /**
-             * Constructs a new CameraParams instance.
+             * Creates a new CameraParams instance.
              *
              * The parameters for each supported camera sensor are initialized by calling
              * initSensorConfig().
@@ -1442,7 +1400,7 @@ public final class BridgeConfig
             }
 
             /**
-             * Copies an existing CopyParams instance.
+             * Copies an existing CameraParams instance.
              *
              * The sensor parameters for each sensors and the camera parameters are copied from the
              * CameraParams instance. After copying, initSensorConfig() is called to add parameters
@@ -1552,7 +1510,7 @@ public final class BridgeConfig
             /**
              * Resets the parameters for the current camera sensor.
              *
-             * @param   sensorName      name of sensor for which to reset parameters
+             * @param   sensorName  name of sensor for which to reset parameters
              *
              * @return  @c true if parameters were successfully reset
              */
@@ -1570,7 +1528,7 @@ public final class BridgeConfig
             /**
              * Returns a copy of the specified parameters.
              *
-             * @param   params          parameters to copy
+             * @param   params      parameters to copy
              *
              * @return  Java @c Map instance containing parameters
              */
@@ -1584,6 +1542,10 @@ public final class BridgeConfig
         }
     }
 
+    //endregion
+
+    //region *** CLASS TtsParams ***
+
     /**
      * Stores parameters for supported text-to=speech platforms.
      *
@@ -1592,38 +1554,38 @@ public final class BridgeConfig
      */
     static final class TtsParams extends AbstractParams
     {
-        /*******************************************************************************************
+        /***************************************************************************************
          * CONSTRUCTORS
-         ******************************************************************************************/
+         **************************************************************************************/
 
         /**
-         * Constructs new TtsParams instance.
+         * Creates new TtsParams instance.
          *
-         * The initTtsParams() method is called for each supported text-to=speech platform to create a
-         * set of default parameters.
+         * The initTtsParams() method is called for each supported text-to=speech platform to create
+         * a set of default parameters.
          */
         public TtsParams()
         {
             for (String ttsName : BridgeTtsUnit.TTS_NAMES) params.put(ttsName, initTtsParams());
         }
 
-        /*******************************************************************************************
+        /***************************************************************************************
          * PACKAGE-PRIVATE METHODS
-         ******************************************************************************************/
+         **************************************************************************************/
 
         /**
          * Copies text-to=speech platform parameters from existing TtsParams instance.
          *
-         * @param   source      TtsParams instance from which to copy parameters
+         * @param   source          TtsParams instance from which to copy parameters
          */
         void copyFrom(TtsParams source)
         {
             super.copyFrom(source);
         }
 
-        /*******************************************************************************************
+        /***************************************************************************************
          * PROTECTED METHODS
-         ******************************************************************************************/
+         **************************************************************************************/
 
         /**
          * Normalizes parameters for single text-to=speech engine.
@@ -1638,7 +1600,7 @@ public final class BridgeConfig
          *
          * Parameter values are trimmed and converted to lower case.
          *
-         * @param   params        sensor settings map to normalize
+         * @param   params          sensor settings map to normalize
          */
         @Override
         protected void normalizeParams(Map<String, Object> params)
@@ -1671,8 +1633,8 @@ public final class BridgeConfig
          *
          * @return  Java @c Map instance containing default parameters
          */
-        @NonNull
         @Override
+        @NonNull
         protected Map<String, Object> initTtsParams()
         {
             Map<String, Object> settings = new LinkedHashMap<>();
@@ -1684,4 +1646,6 @@ public final class BridgeConfig
             return settings;
         }
     }
+
+    //endregion
 }

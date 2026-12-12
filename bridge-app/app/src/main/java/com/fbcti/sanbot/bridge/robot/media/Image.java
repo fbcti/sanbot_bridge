@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * so it remains available for subsequent operations.
  *
  * The class supports the following image formats:
- * - BIMTAP
+ * - BITMAP
  * - RGB888
  * - RGB565
  * - GRAY8
@@ -62,15 +62,18 @@ import java.util.concurrent.atomic.AtomicLong;
  * The class also implements public methods for setting and getting an image timestamp and image 
  * meta data.
  *
- *  * @version     1.0.001
- *  * @date        9 Sep 2026
- *  * @author      Ferry Blaazer
- *  * @copyright   2026 FBCTIave the image unchanged.
+ * @version     1.1.001
+ * @date        10 Dec 2026
+ * @author      Ferry Blaazer
+ * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class Image
 {
     /** Specifies if RGB565 bytes are packed little-endian or big-endian. */
-    public static final boolean RGB565_LITLLE_ENDIAN = true;
+    public static final boolean RGB565_LITTLE_ENDIAN = true;
 
     /** Default binary image data type. */
     public static final Type DEFAULT_BINARY_DATA_TYPE = Type.JPEG;
@@ -126,12 +129,10 @@ public final class Image
     /** Last error message. */
     private String lastError = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new Image instance that does not hold any image.
+     * Creates a new Image instance that does not hold any image.
      *
      * All member variables declared @c final are initialized with blank values. The other
      * member variables retain their already blank value.
@@ -144,7 +145,7 @@ public final class Image
     }
 
     /**
-     * Constructs a new Image instance from an existing instance.
+     * Creates a new Image instance from an existing instance.
      * 
      * @param   image           Image instance to copy
      */
@@ -173,7 +174,7 @@ public final class Image
     }
 
     /**
-     * Constructs a new Image instance from bitmap image data.
+     * Creates a new Image instance from bitmap image data.
      *
      * The original bitmap data is copied so it can be safely destroyed after the Image instance has
      * been created.
@@ -196,7 +197,7 @@ public final class Image
     }
 
     /**
-     * Constructs a new Image instance from the specified bitmap resource.
+     * Creates a new Image instance from the specified bitmap resource.
      *
      * If the bitmap data could not be retrieved from the resource, all member variables retain
      * their already blank value.
@@ -221,7 +222,7 @@ public final class Image
     }
 
     /**
-     * Constructs a new Image instance from binary image data and specified image size.
+     * Creates a new Image instance from binary image data and specified image size.
      *
      * The binary image data, image width and image height are copied to member variables. The
      * following image types are supported by this constructor:
@@ -252,7 +253,7 @@ public final class Image
     }
 
     /**
-     * Constructs a new Image with instance from binary image data.
+     * Creates a new Image with instance from binary image data.
      *
      * The size and of the image is determined from the image data. If the size can not be 
      * determined all member variables retain their initial values. This following image types are 
@@ -286,7 +287,7 @@ public final class Image
     }
 
     /**
-     * Constructs a new Image instance from a @e YUV image object.
+     * Creates a new Image instance from a @e YUV image object.
      *
      * The binary image data, width and height are copied to member variables. Only @e NV21 and
      * @e RGB565 encoding is currently supported.
@@ -311,9 +312,9 @@ public final class Image
         origHeight = this.height;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+    
+    //region *** PUBLIC METHODS ***
 
     /**
      * Factory method for creating image from byte array.
@@ -473,7 +474,7 @@ public final class Image
      * @param   type            type to which to convert image
      * @param   option          optional conversion option(s)
      *
-     * @return  this @c Image instance on success, @c null on failure 
+     * @return  this Image instance on success, @c null on failure 
      */
     @Nullable
     public Image convert(Type type, Object option)
@@ -522,7 +523,7 @@ public final class Image
      * If @p width (@p height) equals 0, the image will be resized to he specified height (width)
      * without changing the aspect ratio. If both are 0 the image will not be resized.
      *
-     * @return  this @c Image instance containing resized image data on success, @c null on failure
+     * @return  this Image instance containing resized image data on success, @c null on failure
      */
     @Nullable
     public Image resize(int newWidth, int newHeight)
@@ -582,7 +583,7 @@ public final class Image
      * - @e YUV_NV21
      * - @e YUV_YUY2
      *
-     * @return  this @c Image instance containing mirrored image data on success, @c null on failure
+     * @return  this Image instance containing mirrored image data on success, @c null on failure
      */
     @Nullable
     public Image mirrorHorizontal()
@@ -605,7 +606,7 @@ public final class Image
      * - @e YUV_NV21
      * - @e YUV_YUY2
      *
-     * @return  this @c Image instance containing mirrored image data on success, @c null on failure
+     * @return  this Image instance containing mirrored image data on success, @c null on failure
      */
     @Nullable
     public Image mirrorVertical()
@@ -646,7 +647,7 @@ public final class Image
      * @param   width           line width
      * @param   color           line color
      *
-     * @return  this @c Image instance containing updated image data on success, @c null on failure
+     * @return  this Image instance containing updated image data on success, @c null on failure
      */
     @Nullable
     public Image drawFrame(int left, int top, int right, int bottom, int width, int color)
@@ -659,7 +660,7 @@ public final class Image
      * Draws the frames specified in the frame list in the image.
      *
      * If bitmap data is not available an intermediate bitmap is created and frames are added. The
-     * updated bitmap is coverted back to the current image type if necessary (i.e. if current type
+     * updated bitmap is converted back to the current image type if necessary (i.e. if current type
      * is not bitmap). Adding frames is only supported for the following image types:
      * = @e BITMAP
      * - @e RGB888
@@ -673,7 +674,7 @@ public final class Image
      * @param   lineColor       line color
      * @param   lineWidth       line width
      *
-     * @return  this @c Image instance containing updated image data on success, @c null on failure
+     * @return  this Image instance containing updated image data on success, @c null on failure
      */
     @Nullable
     public Image drawFrames(int lineColor, int lineWidth)
@@ -753,7 +754,7 @@ public final class Image
      * @param   fontSize        font size
      * @param   fontColor       font color
      *
-     * @return  this @c Image instance containing updated image data on success, @c null on failure
+     * @return  this Image instance containing updated image data on success, @c null on failure
      */
     @Nullable
     public Image drawText(String text, int left, int bottom, String fontName, int fontWeight, int fontSize, int fontColor)
@@ -777,7 +778,7 @@ public final class Image
      * - @e YUV_NV21
      * - @e YUV_YUY2
      *
-     * @return  this @c Image instance containing updated image data on success, @c null on failure
+     * @return  this Image instance containing updated image data on success, @c null on failure
      */
     @Nullable
     public Image drawText()
@@ -960,9 +961,9 @@ public final class Image
         return (image != null) ? image.getBytes() : null;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Converts stored binary image data to bitmap data.
@@ -1056,7 +1057,7 @@ public final class Image
      * - byte n: bits <em>r4 r3 r2 r1 r0 g5 g4 g3</em>
      * - byte n+1: bits <em>g2 g1 g0 b4 b3 b2 b1 b0</em>
      *
-     * For little-endian byte orders the oder of the two bytes is swapped.
+     * For little-endian byte orders the order of the two bytes is swapped.
      *
      * The red, blue and green value are extracted from this 16-bit value and converted to eight-bit
      * bytes. A new four-byte value representing a pixel is created by assigning a fixed value of
@@ -1083,7 +1084,7 @@ public final class Image
         while (byteIndex< bytes.length-1)
         {
             int value;
-            if (RGB565_LITLLE_ENDIAN) value = (bytes[byteIndex] & 0xFF) | ((bytes[byteIndex + 1] & 0xFF) << 8);
+            if (RGB565_LITTLE_ENDIAN) value = (bytes[byteIndex] & 0xFF) | ((bytes[byteIndex + 1] & 0xFF) << 8);
             else value = ((bytes[byteIndex] & 0xFF) << 8) | (bytes[byteIndex + 1] & 0xFF);
             byteIndex += 2;
 
@@ -1233,14 +1234,14 @@ public final class Image
     /**
      * Converts @e YUV color to @e RGB colors.
      *
-     * @param   y   luma value
-     * @param   u   u-chrpma value
-     * @param   v   v0chroma value
+     * @param   y               luma value
+     * @param   u               u-chroma value
+     * @param   v               v-chroma value
      *
      * @return  integer value representing @e RGB color
      *
-     * The returned volor color just has the three bytes specifying the @e RGB values packed into a
-     * single integer, with the highest byte unused, and the other three bytes (from hight to low)
+     * The returned color just has the three bytes specifying the @e RGB values packed into a single
+     * integer, with the highest byte unused, and the other three bytes (from high to low)
      * representing the @e RGB values.
      */
     private int yuvToColor(int y, int u, int v)
@@ -1365,7 +1366,7 @@ public final class Image
             byte b = (byte)(pixel & 0xFF);
             int value = ((r >> 3) << 11) | ((g >> 2) << 5)  | (b >> 3);
 
-            if (RGB565_LITLLE_ENDIAN)
+            if (RGB565_LITTLE_ENDIAN)
             {
                 bytes[byteCount++] = (byte)(value & 0xFF);
                 bytes[byteCount++] = (byte)((value >> 8) & 0xFF);
@@ -1707,7 +1708,7 @@ public final class Image
      * If the image is an @e RGB image it is mirrored using a dedicated method. For other image
      * types the bitmap data is mirrored if bitmap data is available. If bitmap data is not
      * available an intermediate bitmap is created and mirrored. The mirrored bitmap is converted
-     * back to the current image type if nesessary (i.e. if current type is not bitmap). Mirroring
+     * back to the current image type if necessary (i.e. if current type is not bitmap). Mirroring
      * is only supported for the following image types:
      * - @e BITMAP
      * - @e RGB888
@@ -2043,7 +2044,7 @@ public final class Image
      * If the specified value is smaller than 0 the value is set to 0, if larger than 255 it is
      * set to 255.
      *
-     * @param   value           integer vlue to be converted
+     * @param   value           integer value to be converted
      *
      * @return  integer value converted to byte
      */
@@ -2096,30 +2097,88 @@ public final class Image
         return null;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS TextItem ***
 
     /**
-     * Specifies supported image types.
+     * Represents immutable details on text item to be drawn in image.
+     */
+    static class TextItem
+    {
+        /** Text to be drawn. */
+        private final String text;
+
+        /*** Left position of text, negative value means position relative to right of image. */
+        private final float left;
+
+        /*** Bottom position of text, negative value means position relative to bottom of image. */
+        private final float bottom;
+
+        /** Font name. */
+        private final String fontName;
+
+        /** Font weight. */
+        private final int fontWeight;
+
+        /** Font size */
+        private final float fontSize;
+
+        /** Font color. */
+        private final int fontColor;
+
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
+        /**
+         * Creates a new text item.
+         *
+         * Constructor arguments are copied to member variables.
+         *
+         * @param   text            text to be added to bitmap
+         * @param   left            left position of text
+         * @param   bottom          top position of text
+         * @param   fontName        font name
+         * @param   fontWeight      font weight
+         * @param   fontSize        font size
+         * @param   fontColor       font color
+         */
+        private TextItem(String text, float left, float bottom, String fontName, int fontWeight, float fontSize, int fontColor)
+        {
+            this.text = text;
+            this.left = left;
+            this.bottom = bottom;
+            this.fontName = fontName;
+            this.fontWeight = fontWeight;
+            this.fontSize = fontSize;
+            this.fontColor = fontColor;
+        }
+    }
+
+    //endregion
+
+    //region *** ENUMERATOR Type ***
+
+    /**
+     * Enumerates supported image types.
      *
      * The enumerator provides a mapping on both Java @c ImageFormat and @c Bitmap.CompressFormat
      * enumerators.
      */
-    public enum Type {
-
-        /** Specifies the image type is not set. */
-        NONE(null, null, null),
-        BITMAP(null, null, null),
-        RGB888(null, ImageFormat.FLEX_RGB_888, null),
-        RGB565(null, ImageFormat.RGB_565, null),
-        GRAY8(null, null, null),
-        PNG(Bitmap.CompressFormat.PNG, null, "png"),
-        JPEG(Bitmap.CompressFormat.JPEG, ImageFormat.JPEG, "jpg"),
-        WEBP(Bitmap.CompressFormat.WEBP, null, "webp"),
-        YUV_NV21(null, ImageFormat.NV21, null),
-        YUV_YUY2(null, ImageFormat.YUY2, null),
-        RAW(null, null, "bin");
+    public enum Type
+    {
+        NONE(null, null, null),                                     ///< Type not set.
+        BITMAP(null, null, null),                                   ///< Bitmap.
+        RGB888(null, ImageFormat.FLEX_RGB_888, null),               ///< 3-byte RGB.
+        RGB565(null, ImageFormat.RGB_565, null),                    ///< 2-byte RGB.
+        GRAY8(null, null, null),                                    ///< 1-byte gray.
+        PNG(Bitmap.CompressFormat.PNG, null, "png"),                ///< PNG.
+        JPEG(Bitmap.CompressFormat.JPEG, ImageFormat.JPEG, "jpg"),  ///< JPEG.
+        WEBP(Bitmap.CompressFormat.WEBP, null, "webp"),             ///< WEBP.
+        YUV_NV21(null, ImageFormat.NV21, null),                     ///< NV21 encoded YCbCr.
+        YUV_YUY2(null, ImageFormat.YUY2, null),                     ///< YUY2 encoded YCbCr.
+        RAW(null, null, "bin");                                     ///< Custom raw data.
 
         /** Bitmap compression format. */
         private final Bitmap.CompressFormat compressFormat;
@@ -2129,6 +2188,10 @@ public final class Image
 
         /** File extension. */
         private final String fileExtension;
+
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
 
         /**
          * Creates enumerator value matching the bitmap compression format and integer image format.
@@ -2143,6 +2206,10 @@ public final class Image
             this.imageFormat = imageFormat;
             this.fileExtension = fileExtension;
         }
+
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
 
         /**
          * Returns bitmap compression format matching enumerator value.
@@ -2184,7 +2251,7 @@ public final class Image
         /**
          * Returns the enumerator value matching the specified name.
          *
-         * @param   name        name of enumerator value to return
+         * @param   name            name of enumerator value to return
          *
          * @return  Type enumerator value with specified name name
          *
@@ -2243,52 +2310,5 @@ public final class Image
         }
     }
 
-    /** Stores details on text item to be drawn in image. */
-    static class TextItem
-    {
-        /** Text to be drawn. */
-        private final String text;
-
-        /*** Left position of text, negative value means position relative to right of image. */
-        private final float left;
-
-        /*** Bottom position of text, negative value means position relative to bottom of image. */
-        private final float bottom;
-
-        /** Font name. */
-        private final String fontName;
-
-        /** Font weight. */
-        private final int fontWeight;
-
-        /** Font size */
-        private final float fontSize;
-
-        /** Font color. */
-        private final int fontColor;
-
-        /**
-         * Constructs a new text item.
-         *
-         * All parameters are copied to member variables.
-         *
-         * @param   text            text to be added to bitmap
-         * @param   left            left position of text
-         * @param   bottom          top position of text
-         * @param   fontName        font name
-         * @param   fontWeight      font weight
-         * @param   fontSize        font size
-         * @param   fontColor       font color
-         */
-        private TextItem(String text, float left, float bottom, String fontName, int fontWeight, float fontSize, int fontColor)
-        {
-            this.text = text;
-            this.left = left;
-            this.bottom = bottom;
-            this.fontName = fontName;
-            this.fontWeight = fontWeight;
-            this.fontSize = fontSize;
-            this.fontColor = fontColor;
-        }
-    }
+    //endregion
 }

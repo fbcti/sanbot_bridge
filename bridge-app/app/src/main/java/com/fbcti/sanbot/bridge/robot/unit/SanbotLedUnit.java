@@ -29,10 +29,13 @@ import java.util.Map;
  * updated every ten seconds, so the color and mode set for the arm LEDs is not persistent and is
  * reset by the system the next time an internal battery status event is handled.
  *
- * @version     1.0.001
- * @date        4 Aug 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class SanbotLedUnit extends BridgeUnit
 {
@@ -45,12 +48,10 @@ public final class SanbotLedUnit extends BridgeUnit
     /** White light query reference for the currently pending brightness query. */
     private String headLightBrightnessQueryReference = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a nwe SanbotLedUnit instance.
+     * Creates a nwe SanbotLedUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variable.
      *
@@ -66,8 +67,12 @@ public final class SanbotLedUnit extends BridgeUnit
         super(eventHost);
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-      * @name LED Unit Operations
+      * @name    LED Unit Operations
       * @{ 
      */ 
 
@@ -116,7 +121,7 @@ public final class SanbotLedUnit extends BridgeUnit
      *
      * If a query is not currently waiting for response, the @c %queryWhiteLightBrightness()
      * function implemented by the Sanbot SDK @c HardwareManager class is called to send a request
-     * to asynchroously query the brightness of the head light.
+     * to asynchronously query the brightness of the head light.
      *
      * @param   refid           query reference id
      *
@@ -172,10 +177,6 @@ public final class SanbotLedUnit extends BridgeUnit
 
     /** @} */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
@@ -230,15 +231,19 @@ public final class SanbotLedUnit extends BridgeUnit
         return (error.isSuccess());
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS SanbotWhiteLightBrightnessListener ***
 
     /**
      * Receives and handles white light brightness events (asynchronous query responses).
      */
     private class SanbotWhiteLightBrightnessListener implements WhiteLightBrightnessListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called when a white light brightness event is received.
          *
@@ -266,4 +271,6 @@ public final class SanbotLedUnit extends BridgeUnit
             publishEvent(BridgeProtocol.MODULE_LED, BridgeProtocol.ACTION_WHITELIGHT, data);
         }
     }
+
+    //endregion
 }

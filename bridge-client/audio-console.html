@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Sanbot Audio Receiver</title>
+    <script>
+        (() => {
+            const storageKey = 'sanbot-client-theme';
+            const root = document.documentElement;
+            let theme;
+            try {
+                theme = localStorage.getItem(storageKey);
+            } catch {
+                // Local storage may be unavailable for local files.
+            }
+            if (theme !== 'dark' && theme !== 'light') {
+                theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+            root.dataset.theme = theme;
+
+            document.addEventListener('DOMContentLoaded', () => {
+                const button = document.getElementById('themeToggle');
+                const updateButton = () => {
+                    button.textContent = root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode';
+                };
+                button.addEventListener('click', () => {
+                    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+                    try {
+                        localStorage.setItem(storageKey, root.dataset.theme);
+                    } catch {
+                        // The selected theme still applies to the current page.
+                    }
+                    updateButton();
+                });
+                updateButton();
+            });
+        })();
+    </script>
+    <style>
+        :root {
+            color-scheme: light;
+            --bg: #f3f4f6;
+            --bg-2: #e5e7eb;
+            --panel: #ffffff;
+            --panel-soft: #eff6ff;
+            --control: #ffffff;
+            --ink: #111827;
+            --muted: #4b5563;
+            --accent: #2563eb;
+            --on-accent: #ffffff;
+            --border: #cbd5e1;
+            --danger: #b91c1c;
+        }
+        :root[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: #0f172a;
+            --bg-2: #111827;
+            --panel: #1e293b;
+            --panel-soft: #172554;
+            --control: #0f172a;
+            --ink: #e5e7eb;
+            --muted: #94a3b8;
+            --accent: #60a5fa;
+            --on-accent: #0f172a;
+            --border: #475569;
+            --danger: #f87171;
+        }
+        * { box-sizing: border-box; }
+        html, body {
+            min-height: 100%;
+            background: linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
+        }
+        body {
+            margin: 0;
+            font: 16px/1.5 "Segoe UI", "Trebuchet MS", sans-serif;
+            color: var(--ink);
+        }
+        .shell {
+            max-width: 1420px;
+            margin: 0 auto;
+            padding: 34px 22px 42px;
+        }
+        .suite-nav {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+        .suite-link {
+            display: inline-flex;
+            align-items: center;
+            min-height: 38px;
+            padding: 0 14px;
+            border: 1px solid var(--border);
+            background: var(--control);
+            color: var(--ink);
+            font-size: .86rem;
+            font-weight: 700;
+            letter-spacing: .01em;
+            text-decoration: none;
+        }
+        .suite-link[aria-current="page"], button[type="submit"] {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--on-accent);
+        }
+        main {
+            max-width: 760px;
+            padding: clamp(16px, 4vw, 34px);
+            background: var(--panel);
+            border: 1px solid var(--border);
+        }
+        .badge {
+            display: inline-block;
+            margin-bottom: 18px;
+            padding: 9px 14px;
+            background: var(--panel-soft);
+            color: var(--accent);
+            font-size: .8rem;
+            font-weight: 800;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+            box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.12);
+        }
+        .hero { margin-bottom: 24px; }
+        h1 {
+            margin: 0 0 12px;
+            font-size: 2.55rem;
+            line-height: 0.98;
+            letter-spacing: -0.04em;
+        }
+        .description { color: var(--muted); font-size: 1.02rem; line-height: 1.72; }
+        form { display: grid; gap: 14px; }
+        label {
+            display: block;
+            margin-bottom: 7px;
+            font-size: .85rem;
+            font-weight: 800;
+            color: var(--muted);
+            letter-spacing: .04em;
+            text-transform: uppercase;
+        }
+        input, button {
+            color: inherit;
+            font: inherit;
+            padding: 9px 12px;
+            border: 1px solid var(--border);
+            border-radius: 0;
+            background: var(--control);
+        }
+        input { width: 100%; min-width: 0; }
+        .actions { display: flex; gap: 8px; }
+        button {
+            min-height: 40px;
+            font-size: .88rem;
+            font-weight: 700;
+            letter-spacing: .01em;
+            cursor: pointer;
+        }
+        .theme-toggle {
+            min-width: 116px;
+            margin-left: auto;
+            padding: 0 14px;
+        }
+        button:disabled { opacity: .55; cursor: default; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+        footer { margin-top: 18px; }
+        p { margin: 0; }
+        #status[data-error="true"] { color: var(--danger); }
+        #details { color: var(--muted); font-size: .875rem; margin-top: 4px; }
+    </style>
+</head>
+<body>
+<div class="shell">
+    <nav class="suite-nav" aria-label="Bridge tools">
+        <a class="suite-link" href="websocket-console.html">WebSocket Console</a>
+        <a class="suite-link" href="rest-console.html">REST Console</a>
+        <a class="suite-link" href="camera-console.html">Camera Console</a>
+        <a class="suite-link" href="audio-console.html" aria-current="page">Audio Console</a>
+        <a class="suite-link" href="dashboard-console.html">Dashboard Console</a>
+        <button class="theme-toggle" id="themeToggle" type="button">Dark mode</button>
+    </nav>
+    <main>
+        <header class="hero">
+            <div class="badge">Audio Console</div>
+            <h1>Sanbot Audio Receiver</h1>
+            <p class="description">Listen to live audio from the robot’s microphone and check the connection status.</p>
+        </header>
+        <form id="receiver">
+            <div>
+                <label for="endpoint">Audio WebSocket URL</label>
+                <input id="endpoint" type="url" required value="ws://10.30.12.111:8088/audio"
+                       autocomplete="off" spellcheck="false">
+            </div>
+            <div>
+                <label for="apiKey">Bridge API key</label>
+                <input id="apiKey" type="password" required value="sanbot-bridge" autocomplete="off">
+            </div>
+            <div class="actions">
+                <button id="listen" type="submit">Listen</button>
+                <button id="stop" type="button" disabled>Stop</button>
+            </div>
+        </form>
+        <footer>
+            <p id="status" role="status">Ready to connect.</p>
+            <p id="details" hidden></p>
+        </footer>
+    </main>
+</div>
+<script>
+    // AudioStream POC. Decode Bridge packets and schedule PCM in a bounded playback buffer.
+    const START_BUFFER = 0.12;
+    const MAX_BUFFER = 0.4;
+    const PACKET_HEADER_BYTES = 12;
+
+    const form = document.getElementById('receiver');
+    const endpoint = document.getElementById('endpoint');
+    const apiKey = document.getElementById('apiKey');
+    const listen = document.getElementById('listen');
+    const stop = document.getElementById('stop');
+    const statusText = document.getElementById('status');
+    const details = document.getElementById('details');
+    let active = null;
+
+    function showStatus(message, error = false) {
+        statusText.textContent = message;
+        statusText.dataset.error = String(error);
+    }
+
+    function cancelPlayback(session) {
+        for (const source of session.sources) source.stop();
+        session.sources.clear();
+        session.nextStart = null;
+    }
+
+    function disconnect(session, message, error = false) {
+        if (active !== session) return;
+        active = null;
+        clearTimeout(session.timeout);
+        if (session.socket && session.socket.readyState < WebSocket.CLOSING) session.socket.close();
+        cancelPlayback(session);
+        if (session.audio.state !== 'closed') session.audio.close().catch(() => {});
+        endpoint.disabled = apiKey.disabled = listen.disabled = false;
+        stop.disabled = true;
+        showStatus(message, error);
+    }
+
+    function handleMessage(session, data) {
+        if (active !== session) return;
+        try {
+            if (typeof data === 'string') {
+                const message = JSON.parse(data);
+                if (message.type === 'audio-stop') {
+                    const reasons = {
+                        unauthorized: 'Bridge rejected the API key.',
+                        authorization_required: 'Bridge requires authorization.',
+                        audio_unavailable: 'Live microphone audio is unavailable on the Bridge.',
+                        audio_stopped: 'The Bridge stopped the stream.'
+                    };
+                    disconnect(session, reasons[message.reason] || 'The Bridge ended the stream.',
+                               message.reason !== 'audio_stopped');
+                    return;
+                }
+                if (message.type !== 'audio-start' || session.ready || message.format !== 'pcm_s16le' ||
+                    message.sampleRate !== 8000 || message.channels !== 1 || message.bitsPerSample !== 16 ||
+                    message.headerBytes !== PACKET_HEADER_BYTES) {
+                    throw new Error('Unsupported audio stream format.');
+                }
+                clearTimeout(session.timeout);
+                session.sampleRate = message.sampleRate;
+                session.ready = true;
+                details.textContent = '8 kHz mono PCM · Missed chunks: 0';
+                details.hidden = false;
+                showStatus('Connected. Waiting for audio.');
+                session.timeout = setTimeout(() => {
+                    disconnect(session, 'The Bridge connected but sent no audio.', true);
+                }, 8000);
+                return;
+            }
+            if (!session.ready || !(data instanceof ArrayBuffer) ||
+                data.byteLength <= PACKET_HEADER_BYTES || (data.byteLength - PACKET_HEADER_BYTES) % 2 !== 0) {
+                throw new Error('Invalid audio packet from the Bridge.');
+            }
+            playPacket(session, data);
+        } catch (error) {
+            disconnect(session, error.message || 'Audio playback failed.', true);
+        }
+    }
+
+    function playPacket(session, data) {
+        const view = new DataView(data);
+        const sequence = view.getUint32(0);
+        if (session.sequence !== null) {
+            const missed = (sequence - session.sequence - 1) >>> 0;
+            if (missed >= 0x80000000) return;
+            if (missed > 0) {
+                session.missed += missed;
+                details.textContent = `8 kHz mono PCM · Missed chunks: ${session.missed}`;
+            }
+        }
+        session.sequence = sequence;
+
+        const sampleCount = (view.byteLength - PACKET_HEADER_BYTES) / 2;
+        const audio = session.audio;
+        const buffer = audio.createBuffer(1, sampleCount, session.sampleRate);
+        const samples = buffer.getChannelData(0);
+        for (let i = 0; i < sampleCount; i++) {
+            samples[i] = view.getInt16(PACKET_HEADER_BYTES + i * 2, true) / 32768;
+        }
+
+        const now = audio.currentTime;
+        if (session.nextStart !== null && session.nextStart - now > MAX_BUFFER) cancelPlayback(session);
+        const start = session.nextStart !== null && session.nextStart >= now
+            ? session.nextStart : now + START_BUFFER;
+        const source = audio.createBufferSource();
+        source.buffer = buffer;
+        source.connect(audio.destination);
+        source.onended = () => {
+            session.sources.delete(source);
+            source.disconnect();
+        };
+        source.start(start);
+        session.sources.add(source);
+        session.nextStart = start + buffer.duration;
+
+        if (!session.listening) {
+            clearTimeout(session.timeout);
+            session.listening = true;
+            showStatus('Listening.');
+        }
+    }
+
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (active) return;
+        let address;
+        try {
+            address = new URL(endpoint.value.trim());
+        } catch {
+            showStatus('Enter a WebSocket URL ending in /audio.', true);
+            return;
+        }
+        if (!['ws:', 'wss:'].includes(address.protocol) || address.pathname !== '/audio' ||
+            address.username || address.password || address.search || address.hash) {
+            showStatus('Enter a WebSocket URL ending in /audio.', true);
+            return;
+        }
+        const key = apiKey.value.trim();
+        if (!key) {
+            showStatus('Enter the Bridge API key.', true);
+            return;
+        }
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) {
+            showStatus('This browser does not support Web Audio.', true);
+            return;
+        }
+
+        let audio;
+        try {
+            audio = new AudioContext();
+        } catch {
+            showStatus('Could not open the browser audio output.', true);
+            return;
+        }
+        const session = {
+            audio, sources: new Set(), socket: null, nextStart: null, sequence: null,
+            missed: 0, ready: false, listening: false
+        };
+        active = session;
+        endpoint.disabled = apiKey.disabled = listen.disabled = true;
+        stop.disabled = false;
+        details.hidden = true;
+        showStatus('Connecting to the Bridge…');
+        session.timeout = setTimeout(() => disconnect(session, 'Connection timed out.', true), 10000);
+
+        try {
+            await audio.resume();
+            if (active !== session) return;
+            const socket = new WebSocket(address.href);
+            socket.binaryType = 'arraybuffer';
+            session.socket = socket;
+            socket.onopen = () => {
+                if (active !== session) return;
+                showStatus('Authorizing…');
+                socket.send(JSON.stringify({
+                    type: 'command', module: 'bridge', action: 'authorize', data: { key }
+                }));
+            };
+            socket.onmessage = event => handleMessage(session, event.data);
+            socket.onerror = () => disconnect(session, 'Could not connect to the Bridge audio socket.', true);
+            socket.onclose = () => disconnect(session, 'The Bridge connection closed.');
+        } catch (error) {
+            disconnect(session, error.message || 'Could not start audio playback.', true);
+        }
+    });
+
+    stop.addEventListener('click', () => {
+        if (active) disconnect(active, 'Stopped.');
+    });
+    window.addEventListener('pagehide', () => {
+        if (active) disconnect(active, 'Stopped.');
+    });
+</script>
+</body>
+</html>

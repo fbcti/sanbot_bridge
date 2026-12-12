@@ -25,10 +25,13 @@ import java.util.Map;
  * to retrieve a face capture, an Image instance is created from the bitmap and the face data is
  * added as metadata.
  *
- * @version     1.0.001
- * @date        19 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class FaceCaptureBuffer
 {
@@ -47,9 +50,7 @@ public final class FaceCaptureBuffer
     /** Flag specifying if current capture has already been retrieved. */
     private boolean isRetrieved = false;
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //region *** PUBLIC METHODS ***
 
     /**
      * Copies the face image and face detection data to the list of face capture items.
@@ -80,7 +81,7 @@ public final class FaceCaptureBuffer
      * new Image instance is created from the stored bitmap, and the timestamp and meta data are
      * added to the image.
      *
-     * @param   lifo        last in-first out index of face capture to retrieve
+     * @param   lifo            last in-first out index of face capture to retrieve
      *
      * @return  Image instance containing buffered capture, or @c null if capture is not available
      */
@@ -117,6 +118,10 @@ public final class FaceCaptureBuffer
         return data;
     }
 
+    //endregion
+
+    //region *** CLASSE FaceCapture ***
+
     /**
      * Helper class storing a single face capture.
      */
@@ -131,13 +136,17 @@ public final class FaceCaptureBuffer
         /** Timestamp of last received face detection event. */
         private final long timestamp;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new FaceCapture instance.
+         * Creates a new FaceCapture instance.
          *
-         * The bitmap and dara are copied to member variables, ane the current timestamp is set.
+         * The bitmap and data are copied to member variables, ane the current timestamp is set.
          *
-         * @param   bitmap          face capture bitmap
-         * @param   data            face capture data
+         * @param   bitmap      face capture bitmap
+         * @param   data        face capture data
          */
         FaceCapture(Bitmap bitmap, Map<String, Object> data)
         {
@@ -146,4 +155,6 @@ public final class FaceCaptureBuffer
             this.timestamp = System.currentTimeMillis();
         }
     }
+
+    //endregion
 }

@@ -4,7 +4,9 @@
  */
 package com.fbcti.sanbot.bridge.robot.unit;
 
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.media.MediaPlayer;
 import android.os.Environment;
 import android.support.annotation.NonNull;
@@ -16,20 +18,31 @@ import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.MediaResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeAudioManager;
-import com.fbcti.sanbot.bridge.robot.mapping.SanbotMappings;
+import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
+import com.fbcti.sanbot.bridge.robot.media.AudioChannel;
+import com.fbcti.sanbot.bridge.robot.media.AudioProperties;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
+import com.fbcti.sanbot.bridge.util.CommonUtils;
 import com.fbcti.sanbot.bridge.util.FileUtils;
 import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Manages Sanbot SDK camera operations.
@@ -39,10 +52,14 @@ import java.util.UUID;
  * of the Sanbot HD camera through the SanbotCameraManager instance that owns the Sanbot
  * @c HDCameraManager API instance.
  *
- * @version     1.0.001
- * @date        11 Sep 2026
+ * @version     1.1.001unfinished
+ * @date        5 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - NEW: audio streaming added (1.1.001)
+ * - NEW: initial version (1.0.001)
  *
  * @parblock @note @note
  * Audio volumes in this class are always specified by a percentage of the maximum volume, not the
@@ -64,11 +81,9 @@ public final class BridgeAudioUnit extends BridgeUnit
     /** Source label used for log messages. */
     private static final String TAG = "BridgeAudioUnit";
 
-    /** Android TTS stream id used by the robot speaker route. */
-    private static final int AUDIO_STREAM_TTS = 9;
-
     /** List of Android stream types supported by this class. */
-    private static final int[] AUDIO_STREAM_TYPES = { AudioManager.STREAM_MUSIC, AUDIO_STREAM_TTS, AudioManager.STREAM_SYSTEM };
+    private static final AudioChannel[] AUDIO_CHANNELS =
+        { AudioChannel.SYSTEM, AudioChannel.MUSIC, AudioChannel.ALARM, AudioChannel.NOTIFICATION, AudioChannel.TTS };
 
     /** External storage directory in which to save audio files. */
     private static final String AUDIO_DIRECTORY = FileUtils.BRIDGE_DATA_DIRECTORY + "/audio";
@@ -79,14 +94,11 @@ public final class BridgeAudioUnit extends BridgeUnit
     /** Maximum number of seconds of audio to record. */
     public static final int AUDIO_RECORDING_DEFAULT_DURATION = 300;
 
-    /** Size of WAV header (which consequently is minimum size of audio data). */
-    private static final int AUDIO_WAV_PCM_HEADER_SIZE = 44;
-
-    /** Number of bytes generated per second for 8 kHz mono 16-bit PCM audio. */
-    private static final long AUDIO_WAV_BYTES_PER_SECOND = 8000L*2L;
-
     /** Default Android output stream for robot speaker playback. */
-    private static final int DEFAULT_AUDIO_STREAM = AudioManager.STREAM_MUSIC;
+    private static final int DEFAULT_AUDIO_CHANNEL = AudioManager.STREAM_MUSIC;
+
+    /** Minimum time buffered by the live audio output, in milliseconds. */
+    private static final int LIVE_PLAYBACK_BUFFER_MS = 160;
 
     /** Native Android audio manager providing play audio capabilities, */
     private AudioManager androidAudioManager = null;
@@ -94,17 +106,41 @@ public final class BridgeAudioUnit extends BridgeUnit
     /** Android media player used for audio playback. */
     private MediaPlayer mediaPlayer;
 
+    /** Incoming PCM chunks waiting to be written to the speaker. */
+    private final ArrayDeque<byte[]> liveAudioFrames = new ArrayDeque<>();
+
+    /** Total PCM bytes waiting in the live playback queue. */
+    private int liveAudioQueuedBytes;
+
+    /** Worker that owns the live playback audio track. */
+    private Thread liveAudioWriter;
+
     /** Bridge audio manager providing record audio capabilities, */
     private BridgeAudioManager bridgeAudioManager = null;
+
+    /** Map specifying cached volume for each audio stream type. */
+    private final Map<Integer, Integer> volume = new HashMap<>();
+
+    /** List of active live audio streams. */
+    private final Set<AudioCapture> audioCaptures = new CopyOnWriteArraySet<>();
+
+    /** Number of dropped frames in live audio streams. */
+    private final AtomicLong audioStreamDroppedFrames = new AtomicLong();
+
+    /** Flag specifying if live autio stream is muted. */
+    private boolean audioStreamMute = false;
+
+    /** Current audio playback state data. */
+    private final AudioPlayback audioPlayback = new AudioPlayback();
 
     /** Active background audio recording thread, or @c null if no recording is running. */
     private Thread recordingThread = null;
 
+    /** Capture for the current or most recent recording. */
+    private AudioCapture recordingCapture;
+
     /** Latest completed recording data, or @c null if no recording has completed yet. */
     private byte[] audioData = null;
-
-    /** Current audio playback state data. */
-    private final AudioPlayback audioPlayback = new AudioPlayback();
 
     /** Flag indicating that shutdown is in progress. */
     private boolean shuttingDown = false;
@@ -114,7 +150,7 @@ public final class BridgeAudioUnit extends BridgeUnit
      **********************************************************************************************/
 
     /**
-     * Constructs a new SanbotAudioUnit instance.
+     * Creates a new SanbotAudioUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variable.
      *
@@ -130,15 +166,14 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * @name Audio Unit Operations
+     * @name    Audio Unit Operations
      * @{
      */
 
     /**
      * Sets the volume for the specified audio stream.
      *
-     * @param   streamType      audio stream for which to set volume
-     * @param   volume          volume as percentage of maximum volume
+     * @param   channels    map specifying audio channels with their requested volumes
      *
      * @return  DataResult instance containing operation result
      *
@@ -146,26 +181,61 @@ public final class BridgeAudioUnit extends BridgeUnit
      * contains the actual volumes for each audio stream.
      */
     @NonNull
-    public synchronized DataResult setAudioVolume(Integer streamType, int volume)
+    public synchronized DataResult setVolume(@NonNull Map<AudioChannel, Integer> channels)
     {
         if (androidAudioManager == null) return DataResult.notavailable("audio_manager");
 
-        // Convert percentage volume to actual volume.
-        int maxVolume = androidAudioManager.getStreamMaxVolume(streamType);
-        int targetVolume = (maxVolume <= 0) ? 0 : Math.round((volume/100.0f) * maxVolume);
-        if ((volume > 0) && (targetVolume == 0)) targetVolume = 1;
+        List<String> fails = new ArrayList<>();
+        for (Map.Entry<AudioChannel, Integer> entry : channels.entrySet())
+        {
+            AudioChannel channel = entry.getKey();
+            Integer volume = entry.getValue();
+            if ((channel == null) || (channel == AudioChannel.NONE) || (volume == null)) continue;
 
-        // Set volume
-        androidAudioManager.setStreamVolume(streamType, targetVolume, 0);
+            if (setStreamVolume(channel.id(), volume) == null) fails.add(channel.type());
+        }
+        if (fails.isEmpty() == false)
+        {
+            String message = "failed to set volume for " + String.join(",", fails);
+            return DataResult.failure("set_volume_failed", message);
+        }
+        return DataResult.success(channels);
+    }
 
-        // Get volume to check if volume was successfully set.
-        Integer newVolume = getVolume(streamType);
-        if ((newVolume != null) && (newVolume == volume)) return DataResult.success();
-        if (newVolume == null) return DataResult.failure("failed to get current volume");
+    /**
+     * Mutes or unmutes the specified audio stream(s).
+     *
+     * For all specified streams except the microphone stream muteStream() is called to mute or
+     * unmute the audio on that stream. For the microphone stream muteMicrophone() is called.
+     *
+     * @param   channels    map specifying audio channels with their requested mute/unmute state
+     *
+     * @return  DataResult instance containing operation result
+     *
+     * If the audio could not be muted or unmuted, the @c result property in the operation result
+     * object contains the list of streams that failed.
+     */
+    @NonNull
+    public synchronized DataResult setMute(@NonNull Map<AudioChannel, Boolean> channels)
+    {
+        if (androidAudioManager == null) return DataResult.notavailable("audio_manager");
 
-        Map<String, Integer> data = new LinkedHashMap<>();
-        data.put(SanbotMappings.toAudioStream(streamType) + "Volume", newVolume);
-        return DataResult.failure("failed to set requested volume", data);
+        List<String> fails = new ArrayList<>();
+        for (Map.Entry<AudioChannel, Boolean> entry : channels.entrySet())
+        {
+            AudioChannel channel = entry.getKey();
+            Boolean mute = entry.getValue();
+            if ((channel == null) || (channel == AudioChannel.NONE) || (mute == null)) continue;
+
+            if (channel == AudioChannel.MIC) muteMicrophone(mute);
+            else if (muteStream(channel.id(), mute) == false) fails.add(channel.type());
+        }
+        if (fails.isEmpty() == false)
+        {
+            String message = "failed to mute/unmute " + String.join(",", fails);
+            return DataResult.failure("mute_failed", message);
+        }
+        return DataResult.success(channels);
     }
 
     /**
@@ -180,16 +250,22 @@ public final class BridgeAudioUnit extends BridgeUnit
      * The @c result property in the operation result object contains the audio stream volume(s).
      */
     @NonNull
-    public synchronized DataResult getAudioVolume(Integer streamType)
+    public synchronized DataResult getVolume(@NonNull List<AudioChannel> channels)
     {
-        int[] types = (streamType == null) ? AUDIO_STREAM_TYPES : new int[] { streamType };
+        if (androidAudioManager == null) return DataResult.notavailable("audio_manager");
 
-        Map<String, Object> data = MapUtils.createMap();
-        for (int type : types)
+        // If channel list is empty add all channels to the list.
+        if (channels.isEmpty())
         {
-            String stream = SanbotMappings.toAudioStream(type);
-            Integer volume = getVolume(type);
-            if (types.length > 1) data.put(stream + "Volume", (volume != null) ? volume : "not available");
+            Collections.addAll(channels, AUDIO_CHANNELS);
+        }
+
+        // Create data map containing current volumes.
+        Map<String, Object> data = MapUtils.createMap();
+        for (AudioChannel channel : channels)
+        {
+            Integer volume = getStreamVolume(channel.id());
+            data.put(channel.type() + "Volume", (volume != null) ? volume : "not available");
         }
         return DataResult.success(data);
     }
@@ -210,22 +286,24 @@ public final class BridgeAudioUnit extends BridgeUnit
      *
      * @return  DataResult instance containing operation result
      */
-    public synchronized DataResult startPlayback(String source, int sourceType, Integer streamType)
+    @NonNull
+    public synchronized DataResult startPlayback(String source, int sourceType, AudioChannel channel)
     {
         if (shuttingDown) return DataResult.notavailable("audio unit is shutting down");
 
         // If audio is being recorded playing audio is not allowed.
-        if ((bridgeAudioManager == null) || (bridgeAudioManager.isRecorderAvailable() == false))
+        if (recordingThread != null || bridgeAudioManager == null || !bridgeAudioManager.isAudioAvailable())
             return DataResult.notavailable("audio device is busy recording audio");
 
         // Set default stream type if stream type is not specified.
-        if (streamType == null) streamType = DEFAULT_AUDIO_STREAM;
+        if (channel == AudioChannel.NONE) channel = AudioChannel.fromId(DEFAULT_AUDIO_CHANNEL);
+        if (channel == null) return DataResult.failure("invalid_audio_channel");
 
         releaseMediaPlayer(mediaPlayer);
         try
         {
             mediaPlayer = new MediaPlayer();
-            mediaPlayer.setAudioStreamType(streamType);
+            mediaPlayer.setAudioStreamType(channel.id());
             if (sourceType == BridgeProtocol.SOURCE_URL) mediaPlayer.setDataSource(source);
             else
             {
@@ -245,7 +323,6 @@ public final class BridgeAudioUnit extends BridgeUnit
 
             String playbackId = UUID.randomUUID().toString();
             String playbackType = (sourceType == BridgeProtocol.SOURCE_URL) ? "url" : "file";
-            String playbackStream = SanbotMappings.toAudioStream(streamType);
 
             mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener()
             {
@@ -275,7 +352,7 @@ public final class BridgeAudioUnit extends BridgeUnit
                 }
             });
 
-            audioPlayback.set(playbackId, source, playbackType, playbackStream, AudioPlayback.Status.PREPARING);
+            audioPlayback.set(playbackId, source, playbackType, channel, AudioPlayback.Status.PREPARING);
             mediaPlayer.prepareAsync();
             return DataResult.success(audioPlayback.buildStatusData());
         }
@@ -298,11 +375,10 @@ public final class BridgeAudioUnit extends BridgeUnit
      *
      * @param   filename        name of audio file, or @c null if file should not be saved
      * @param   duration        maximum recording duration in seconds, or 0 for default duration
-     * @param   params          optional audio recording parameters
-     *
      * @return  DataResult instance specifying operation result
      */
-    public synchronized DataResult startRecording(String filename, int duration, Map<String, Object> params)
+    @NonNull
+    public synchronized DataResult startRecording(String filename, int duration)
     {
         if (shuttingDown) return DataResult.notavailable("audio unit is shutting down");
 
@@ -316,7 +392,7 @@ public final class BridgeAudioUnit extends BridgeUnit
         if (unitStatus == UnitStatus.EMULATED) return DataResult.emulated();
 
         // Return error response if camera manager is not available.
-        if ((bridgeAudioManager == null) || (bridgeAudioManager.isRecorderAvailable() == false))
+        if (bridgeAudioManager == null || !bridgeAudioManager.isAudioAvailable())
             return setError(BridgeResult.Code.NOT_READY, "audio_record_failed", "Sanbot audio recording not available");
 
         // Set default duration if duration is 0.
@@ -327,26 +403,33 @@ public final class BridgeAudioUnit extends BridgeUnit
         // available.
         if (filename != null)
         {
-            long estimatedBytes = AUDIO_WAV_PCM_HEADER_SIZE + AUDIO_WAV_BYTES_PER_SECOND*seconds;
+            long estimatedBytes = AudioProperties.WAV_HEADER_SIZE + (long)AudioProperties.PCM_BYTES_PER_SECOND * seconds;
             Boolean spaceAvailable = FileUtils.checkAvailableSpace( Environment.getExternalStorageDirectory(), estimatedBytes, 150);
             if (spaceAvailable == null) return DataResult.failure("storage_space_compute_error");
             if (spaceAvailable == false) return DataResult.failure("storage_space_insufficient");
         }
 
-        // Open the dedicated audio recording stream if not already open. Return error response on failure.
-        if (bridgeAudioManager.openAudioStream(params) < 0) return setError(bridgeAudioManager.getError());
-
-        // Start recording in new worker thread.
-        audioData = null;
-        Thread worker = new Thread(new Runnable()
+        // Open the microphone now so the command can report any error before starting the worker.
+        AudioCapture capture = bridgeAudioManager.openAudioStream(true, null, null);
+        if (capture == null)
         {
-            @Override
-            public void run() {
-                startWorkerThread(Thread.currentThread(), seconds, filename);
-            }
-        }, "AudioRecording");
+            DataResult error = bridgeAudioManager.getError();
+            return error == null
+                ? setError(BridgeResult.Code.NOT_READY, "audio_record_failed", "Sanbot audio recording not available")
+                : setError(error);
+        }
+
+        Thread worker = new Thread(() -> runRecording(capture, seconds, filename), "AudioRecording");
+        audioData = null;
+        recordingCapture = capture;
         recordingThread = worker;
-        worker.start();
+        try { worker.start(); }
+        catch (RuntimeException e)
+        {
+            recordingThread = null;
+            capture.close();
+            return setError(BridgeResult.Code.FAILURE, "audio_record_failed", e.getClass().getSimpleName());
+        }
 
         return DataResult.success();
     }
@@ -386,6 +469,22 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
+     * Retrieves audio data.
+     *
+     * If a file name is specified the audio file with the specified name is returned if available.
+     * If no file name is specified the cached audio data is returned if available,
+     *
+     * @param   filename        name of audio file to return, or @c null to return cached data
+     *
+     * @return  MediaResult instance containing audio data or error details
+     */
+    public MediaResult getRecording(String filename)
+    {
+        if (filename == null) return getRecordingFromCache();
+        else return getRecordingFromFile(filename);
+    }
+
+    /**
      * Remove a single audio recording or all audio recordings.
      *
      * @param   filename        name of audio file to remove, or @c null to remove all audio files
@@ -415,22 +514,6 @@ public final class BridgeAudioUnit extends BridgeUnit
         }
     }
 
-    /**
-     * Retrieves audio data.
-     *
-     * If a file name is specified the audio file with the specified name is returned if available.
-     * If no file name is specified the cached audio data is returned if available,
-     *
-     * @param   filename        name of audio file to return, or @c null to return cached data
-     *
-     * @return  MediaResult instance containing audio data or error details
-     */
-    public MediaResult getRecording(String filename)
-    {
-        if (filename == null) return getRecordingFromCache();
-        else return getRecordingFromFile(filename);
-    }
-
     /** @} */
 
     /***********************************************************************************************
@@ -457,13 +540,15 @@ public final class BridgeAudioUnit extends BridgeUnit
         this.bridgeAudioManager = bridgeAudioManager;
 
         if (BuildConfig.EMULATOR_MODE) unitStatus = UnitStatus.EMULATED;
-        else if ((this.androidAudioManager == null) || (bridgeAudioManager == null) || (bridgeAudioManager.isRecorderAvailable() == false))
+        else if (this.androidAudioManager == null || bridgeAudioManager == null || !bridgeAudioManager.isAudioAvailable())
         {
             // Set audio managers to null.
             this.androidAudioManager = null;
             this.bridgeAudioManager = null;
             unitStatus = UnitStatus.NOTINITIALIZED;
         }
+        if (recordingCapture != null) recordingCapture.close();
+        recordingCapture = null;
         audioData = null;
         recordingThread = null;
         unitStatus = UnitStatus.STARTED;
@@ -479,17 +564,67 @@ public final class BridgeAudioUnit extends BridgeUnit
     @Override
     public void shutdown()
     {
+        // AudioCapture POC. Stop accepting live sessions before releasing existing ones.
+        List<AudioCapture> liveStreams;
         synchronized (this)
         {
             shuttingDown = true;
             unitStatus = UnitStatus.SHUTDOWN;
+            liveStreams = new ArrayList<>(audioCaptures);
         }
+        for (AudioCapture stream : liveStreams) stream.close();
         stopAudio();
         synchronized (this)
         {
             audioData = null;
             recordingThread = null;
+            recordingCapture = null;
         }
+    }
+
+    /** Opens a microphone capture for a streaming client. */
+    @Nullable
+    public synchronized AudioCapture startLiveAudio()
+    {
+        if (shuttingDown || (bridgeAudioManager == null)) return null;
+
+        AudioCapture capture = bridgeAudioManager.openAudioStream(audioStreamMute,
+            audioStreamDroppedFrames, audioCaptures::remove);
+        if (capture == null) return null;
+        audioCaptures.add(capture);
+        if (capture.isOpen()) return capture;
+        audioCaptures.remove(capture);
+        return null;
+    }
+
+    /**
+     * Queues a remote PCM chunk for live speaker playback.
+     *
+     * The speaker worker writes each chunk in full. Older queued chunks are discarded if the
+     * queue fills, so a slow output cannot build up an unlimited playback delay.
+     *
+     * @param   sequence        packet sequence number
+     * @param   captureTime     capture timestamp in milliseconds
+     * @param   pcm             mono signed 16-bit little-endian PCM samples
+     */
+    public synchronized void receiveAudio(int sequence, long captureTime, byte[] pcm)
+    {
+        if (shuttingDown || (androidAudioManager == null) || (pcm == null) || (pcm.length == 0)
+            || (pcm.length % AudioProperties.PCM_BYTES_PER_FRAME != 0)
+            || (pcm.length > AudioProperties.PCM_QUEUE_LIMIT_BYTES)) return;
+
+        if (liveAudioWriter != null && liveAudioWriter.isInterrupted()) return;
+
+        while (liveAudioQueuedBytes + pcm.length > AudioProperties.PCM_QUEUE_LIMIT_BYTES)
+            liveAudioQueuedBytes -= liveAudioFrames.removeFirst().length;
+        liveAudioFrames.addLast(pcm);
+        liveAudioQueuedBytes += pcm.length;
+        if (liveAudioWriter == null)
+        {
+            liveAudioWriter = new Thread(this::playLiveAudio, "live audio playback");
+            liveAudioWriter.start();
+        }
+        notifyAll();
     }
 
     /**
@@ -497,16 +632,19 @@ public final class BridgeAudioUnit extends BridgeUnit
      *
      * @return  Java Map instance containing status data
      */
-    @NonNull
     @Override
+    @NonNull
     public synchronized Map<String, Object> buildStatusData()
     {
         Map<String, Object> data = super.buildStatusData();
         data.put("audioVolume", buildAudioVolumeData());
+        data.put("audioStreamClients", audioCaptures.size());
+        data.put("audioStreamDroppedFrames", audioStreamDroppedFrames.get());
         data.put("audioPlayback", audioPlayback.buildStatusData());
         Map<String, Object> recordingData = new LinkedHashMap<>();
         recordingData.put("status", (recordingThread != null) ? "recording" : "idle");
         recordingData.put("storedByteCount", (audioData != null) ? audioData.length : 0);
+        if (recordingCapture != null) recordingData.put("frameBuffer", recordingCapture.buildStatusData());
         data.put("audioRecording", recordingData);
         return data;
     }
@@ -520,11 +658,10 @@ public final class BridgeAudioUnit extends BridgeUnit
     public synchronized Map<String, Object> buildAudioVolumeData()
     {
         Map<String, Object> data = MapUtils.createMap();
-        for (int streamType : AUDIO_STREAM_TYPES)
+        for (AudioChannel channel : AUDIO_CHANNELS)
         {
-            String stream = SanbotMappings.toAudioStream(streamType);
-            Integer volume = getVolume(streamType);
-            data.put(stream + "Volume", (volume != null) ? volume : "not available");
+            Integer volume = getStreamVolume(channel.id());
+            data.put(channel.type() + "Volume", (volume != null) ? volume : "not available");
         }
         return data;
     }
@@ -534,45 +671,203 @@ public final class BridgeAudioUnit extends BridgeUnit
      **********************************************************************************************/
 
     /**
+     * Retrieves the volume for the specified audio streams.
+     *
+     * The actual volume and maximum volume for the stream are retrieved, and the actual volume is
+     * returned as a percentage of the maximum value. If the Android audio manager does not return a
+     * positive value for the maximum volume the value is considered invalid and a @c null value is
+     * returned.
+     *
+     * @param   streamType      audio stream for which to retrieve volume
+     *
+     * @return  @c Integer specifying audio volume, or @c null on failure
+     */
+    @Nullable
+    private Integer getStreamVolume(int streamType)
+    {
+        int streamVolume = androidAudioManager.getStreamVolume(streamType);
+        int maxVolume = androidAudioManager.getStreamMaxVolume(streamType);
+        if (maxVolume <= 0) return null;
+        return Math.round((100.0f*streamVolume)/maxVolume);
+    }
+
+    /**
+     * Sets the volume for the specified audio stream.
+     *
+     * The specified volume percentage is converted to an Android volume value, and the volume is
+     * set. The volume is retrieved by calling getVolume() to check if the new volume is indeed the
+     * same as the requested volume.
+     *
+     * @param   streamType      audio stream for which to set volume
+     * @param   volume          volume as percentage of maximum volume
+     *
+     * @return  @c Integer specifying new volume if volume was updated, or @c null on failure
+     */
+    @Nullable
+    private Integer setStreamVolume(int streamType, int volume)
+    {
+        // Convert percentage volume to actual volume.
+        int maxVolume = androidAudioManager.getStreamMaxVolume(streamType);
+        int targetVolume = (maxVolume <= 0) ? 0 : Math.round((volume/100.0f) * maxVolume);
+        if ((volume > 0) && (targetVolume == 0)) targetVolume = 1;
+
+        // Set volume
+        androidAudioManager.setStreamVolume(streamType, targetVolume, 0);
+
+        // Get volume to check if volume was successfully set.
+        Integer newVolume = getStreamVolume(streamType);
+        return ((newVolume != null) && (newVolume == targetVolume)) ? newVolume : null;
+    }
+
+    private void muteMicrophone(boolean mute)
+    {
+        audioStreamMute = mute;
+        for (AudioCapture stream : audioCaptures) stream.setMuted(mute);
+    }
+
+    /**
+     * Mutes or unmutes the specified audio stream.
+     *
+     * If the stream must be muted, the current volume is saved in the list referenced by the
+     * @c volume member variable and setVolume() is called to set the volume to zero. If the stream
+     * must be unmuted, setVolume() is called to reset the volume to the value specified in the
+     * list referenced by the @c volume member variable.
+     *
+     * @param   streamType      audio stream to mute or unmute
+     * @param   mute            @c true to mute stream, @c false to unmute stream
+     *
+     * @return  @c true if stream was successfully muted or unmuted, or @c false or failure
+     */
+    private boolean muteStream(int streamType, boolean mute)
+    {
+        // Cache the current volume if volume will be muted or not value has been cached yet.
+        Integer currentVolume = getStreamVolume(streamType);
+        if ((currentVolume != null) && ((mute) || (volume.containsKey(streamType) == false)))
+            volume.put(streamType, currentVolume);
+
+        int targetVolume = 0;
+        if (mute == false)
+        {
+            Integer v = volume.get(streamType);
+            if (v == null) return false;
+            else targetVolume = v;
+        }
+
+        // Set target volume if not the same as current volume.
+        return (((currentVolume != null) && (targetVolume == currentVolume)) || (setStreamVolume(streamType, targetVolume) != null));
+    }
+
+
+    /**
      * Stops audio playback.
      *
-     * To stop playing audio using the Android media player, releaseMediaPlayer() is called.
+     * Releases the Android media player and the live PCM output track.
      *
      * @return  this method always returns @c true
      */
     private synchronized boolean stopPlayback()
     {
         releaseMediaPlayer(mediaPlayer);
+        if (liveAudioWriter != null) liveAudioWriter.interrupt();
+        liveAudioFrames.clear();
+        liveAudioQueuedBytes = 0;
         BridgeLog.debug(TAG, "Audio playback stopped");
         return true;
+    }
+
+    /** Writes queued PCM to the speaker and releases the track when playback stops. */
+    private void playLiveAudio()
+    {
+        Thread writer = Thread.currentThread();
+        AudioTrack track = null;
+        try
+        {
+            int minBufferSize = AudioTrack.getMinBufferSize(AudioProperties.PCM_SAMPLE_RATE_HZ,
+                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (minBufferSize <= 0) throw new IllegalStateException("PCM output format unavailable");
+
+            int bufferSize = AudioProperties.PCM_BYTES_PER_SECOND * LIVE_PLAYBACK_BUFFER_MS / 1000;
+            track = new AudioTrack(DEFAULT_AUDIO_CHANNEL, AudioProperties.PCM_SAMPLE_RATE_HZ,
+                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                Math.max(minBufferSize, bufferSize), AudioTrack.MODE_STREAM);
+            if (track.getState() != AudioTrack.STATE_INITIALIZED)
+                throw new IllegalStateException("PCM output could not be initialized");
+            track.play();
+
+            while (!writer.isInterrupted())
+            {
+                byte[] pcm;
+                synchronized (this)
+                {
+                    while (liveAudioFrames.isEmpty() && !writer.isInterrupted()) wait();
+                    if (writer.isInterrupted()) break;
+                    pcm = liveAudioFrames.removeFirst();
+                    liveAudioQueuedBytes -= pcm.length;
+                }
+
+                int offset = 0;
+                while (offset < pcm.length && !writer.isInterrupted())
+                {
+                    int written = track.write(pcm, offset, pcm.length - offset);
+                    if (written <= 0) throw new IllegalStateException("PCM output write failed with code " + written);
+                    offset += written;
+                }
+            }
+        }
+        catch (InterruptedException e)
+        {
+            writer.interrupt();
+        }
+        catch (RuntimeException e)
+        {
+            if (!writer.isInterrupted()) BridgeLog.warning(TAG, "Live audio playback failed", e);
+        }
+        finally
+        {
+            try
+            {
+                if (track != null) track.release();
+            }
+            catch (RuntimeException e)
+            {
+                BridgeLog.warning(TAG, "Failed to release live audio output", e);
+            }
+            finally
+            {
+                synchronized (this)
+                {
+                    liveAudioFrames.clear();
+                    liveAudioQueuedBytes = 0;
+                    liveAudioWriter = null;
+                }
+            }
+        }
     }
 
     /**
      * Stops audio recording.
      *
-     * The active worker and audio manager are captured while holding the unit lock. The manager is
-     * then asked to stop, after which the method waits for the worker without holding the unit lock.
-     * This allows the worker to acquire the lock and publish its completed recording state.
+     * Closing the active capture wakes the recording worker. The method waits for the worker
+     * outside the unit lock so the worker can store the completed recording.
      *
-     * @return  DataResult instance specifying operation result
+     * @return  @c true if the recording worker stopped successfully
      */
     private boolean stopRecording()
     {
         final Thread workerThread;
-        final BridgeAudioManager audioManager;
+        final AudioCapture capture;
         synchronized (this)
         {
             workerThread = recordingThread;
-            audioManager = bridgeAudioManager;
-            if ((audioManager == null) || (workerThread == null))
+            capture = recordingCapture;
+            if (workerThread == null)
             {
                 BridgeLog.info(TAG, "Audio recording not active");
                 return true;
             }
-
-            // Signal the exact session captured above while state is protected by the unit lock.
-            audioManager.stopAudioRecording();
         }
+
+        capture.close();
 
         // Never wait while holding this monitor: the worker needs it to publish its final state.
         if (waitForWorkerThreadStopped(workerThread) == false)
@@ -658,67 +953,62 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Starts the audio recording session.
+     * Reads microphone frames on the recording worker and publishes the completed WAV.
      *
-     * The @c recordAudio() method implemented by  SanbotCameraManager is called to start recording.
-     * A callback method is set that checks if a stop request for the thread is received. The
-     * recorded audio is copied to the @c audioData member variable after recording is complete. If
-     * a file name is specified, the recorded audio is saved to file.
-     *
-     * @param   thread          worker thread that is requested to start
+     * @param   capture         microphone capture opened by startRecording()
      * @param   length          number of seconds of audio to record
      * @param   filename        name of audio file, or @c null if file should not be saved
      */
-    private void startWorkerThread(Thread thread, int length, String filename)
+    private void runRecording(AudioCapture capture, int length, String filename)
     {
-        // Create a stable copy of the audio manager because recording is a long-running operation
-        // that must not hold the unit lock.
-        BridgeAudioManager audioManager = null;
         byte[] wavData = null;
         try
         {
-            synchronized (this)
+            try (AudioCapture activeCapture = capture)
             {
-                audioManager = this.bridgeAudioManager;
+                if (!activeCapture.isOpen()) return;
+                activeCapture.setMuted(false);
+                wavData = readRecording(activeCapture, length);
             }
-            if (audioManager != null)
+            Map<String, Object> eventData = MapUtils.createMap("status", "completed", "size", wavData.length);
+            if (filename != null)
             {
-                wavData = audioManager.recordAudio(length);
-                Map<String, Object> eventData = MapUtils.createMap("status", "completed", "size", wavData.length);
-                if (filename != null)
-                {
-                    // Save the file. The saveAudio() method returns the absolute file name.
-                    filename = saveAudio(wavData, filename);
-                    if (filename != null) eventData.put("file", filename);
-                    else eventData.put("file", "<save_failed>");
-                }
-                publishEvent(BridgeProtocol.MODULE_AUDIO, BridgeProtocol.ACTION_RECORD, eventData);
+                String savedFile = saveAudio(wavData, filename);
+                eventData.put("file", savedFile != null ? savedFile : "<save_failed>");
             }
+            publishEvent(BridgeProtocol.MODULE_AUDIO, BridgeProtocol.ACTION_RECORD, eventData);
         }
         finally
         {
-            // The worker owns the stream registration and releases it before making the unit
-            // available for a subsequent recording session.
-            if (audioManager != null)
-            {
-                try
-                {
-                    audioManager.releaseAudioStream();
-                }
-                catch (RuntimeException e)
-                {
-                    BridgeLog.warning(TAG, "Could not release audio recording stream", e);
-                }
-            }
             synchronized (this)
             {
-                if (this.recordingThread == thread)
+                if (recordingThread == Thread.currentThread())
                 {
                     audioData = wavData;
-                    this.recordingThread = null;
+                    recordingThread = null;
                 }
             }
         }
+    }
+
+    /** Consumes queued PCM until the capture closes or the recording duration expires. */
+    private byte[] readRecording(AudioCapture capture, int length)
+    {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        output.write(new byte[AudioProperties.WAV_HEADER_SIZE], 0, AudioProperties.WAV_HEADER_SIZE);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(length);
+        try
+        {
+            while (capture.isOpen())
+            {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) break;
+                AudioCapture.Frame frame = capture.readFrame(Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remaining)));
+                if (frame != null) output.write(frame.pcm, 0, frame.pcm.length);
+            }
+        }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        return writeWavHeader(output.toByteArray());
     }
 
     /**
@@ -760,7 +1050,7 @@ public final class BridgeAudioUnit extends BridgeUnit
 
         synchronized (this)
         {
-            if ((audioData == null) || (audioData.length <= AUDIO_WAV_PCM_HEADER_SIZE))
+            if ((audioData == null) || (audioData.length <= AudioProperties.WAV_HEADER_SIZE))
                 return MediaResult.failure(BridgeResult.Code.NOT_AVAILABLE, "no recorded audio available");
              return MediaResult.success(audioData.clone(), toMimeType("WAV"));
         }
@@ -793,7 +1083,7 @@ public final class BridgeAudioUnit extends BridgeUnit
 
             // Read file contents.
             byte[] wavData = FileUtils.readFile(audioFile);
-            if (wavData.length <= AUDIO_WAV_PCM_HEADER_SIZE) throw new IOException(audioFile.getName() +  " does not contain audio data");
+            if (wavData.length <= AudioProperties.WAV_HEADER_SIZE) throw new IOException(audioFile.getName() +  " does not contain audio data");
 
             return MediaResult.success(wavData, toMimeType("WAV"));
         }
@@ -844,27 +1134,30 @@ public final class BridgeAudioUnit extends BridgeUnit
         }
     }
 
-    @Nullable
     /**
-     * Retrieves the volume for the specified audio streams.
+     * Inserts a WAV header into a byte array containing audio data.
      *
-     * The actual volume and maximum volume for the stream are retrieved, and the actual volume is
-     * returned as a percentage of the maximum value. If the Android audio manager does not return a
-     * positive value for the maximum volume the value is considered invalid and a @c null value is
-     * returned.
+     * @param  recording        byte array containing audio data
      *
-     * @param   streamType      audio stream for which to retrieve volume
-     *
-     * @return  @c Integer specifying audio volume, or @c null on failure
+     * The byte array represented by @p recording contains
      */
-    private Integer getVolume(int streamType)
+    @NonNull
+    public static byte[] writeWavHeader(byte[] recording)
     {
-        if (androidAudioManager == null) return null;
-
-        int streamVolume = androidAudioManager.getStreamVolume(streamType);
-        int maxVolume = androidAudioManager.getStreamMaxVolume(streamType);
-        if (maxVolume <= 0) return null;
-        return Math.round((100.0f*streamVolume)/maxVolume);
+        CommonUtils.copyStringToByteArray(recording, 0, "RIFF");
+        CommonUtils.copyIntToByteArray(recording, 4, recording.length - 8);
+        CommonUtils.copyStringToByteArray(recording, 8, "WAVE");
+        CommonUtils.copyStringToByteArray(recording, 12, "fmt ");
+        CommonUtils.copyIntToByteArray(recording, 16, 16);
+        CommonUtils.copyShortToByteArray(recording, 20, 1);
+        CommonUtils.copyShortToByteArray(recording, 22, AudioProperties.PCM_CHANNEL_COUNT);
+        CommonUtils.copyIntToByteArray(recording, 24, AudioProperties.PCM_SAMPLE_RATE_HZ);
+        CommonUtils.copyIntToByteArray(recording, 28, AudioProperties.PCM_BYTES_PER_SECOND);
+        CommonUtils.copyShortToByteArray(recording, 32, AudioProperties.PCM_BYTES_PER_FRAME);
+        CommonUtils.copyShortToByteArray(recording, 34, AudioProperties.PCM_BITS_PER_SAMPLE);
+        CommonUtils.copyStringToByteArray(recording, 36, "data");
+        CommonUtils.copyIntToByteArray(recording, 40, recording.length - AudioProperties.WAV_HEADER_SIZE);
+        return recording;
     }
 
     /**
@@ -882,7 +1175,7 @@ public final class BridgeAudioUnit extends BridgeUnit
         private String type = "";
 
         /** Audio stream used for playing audio. */
-        private String stream = SanbotMappings.toAudioStream(DEFAULT_AUDIO_STREAM);
+        private AudioChannel channel = AudioChannel.fromId(DEFAULT_AUDIO_CHANNEL);
 
         /** Playback status. */
         private Status status = Status.IDLE;
@@ -893,15 +1186,15 @@ public final class BridgeAudioUnit extends BridgeUnit
          * @param   id          unique id for current playback operation
          * @param   source      audio source
          * @param   type        audio source type (URL or local file)
-         * @param   stream      audio stream used for playing audio
+         * @param   channel     audio channel used for playing audio
          * @param   status      audio playback status
          */
-        void set(String id, String source, String type, String stream, Status status)
+        void set(String id, String source, String type, AudioChannel channel, Status status)
         {
             this.id = (id != null) ? id : "";
             this.source = (source != null) ? source : "";
             this.type = (type != null) ? type : "";
-            this.stream = (stream != null) ? stream : "";
+            this.channel = channel;
             this.status = status;
         }
 
@@ -913,7 +1206,7 @@ public final class BridgeAudioUnit extends BridgeUnit
             id = "";
             source = "";
             type = "";
-            stream = SanbotMappings.toAudioStream(DEFAULT_AUDIO_STREAM);
+            channel = AudioChannel.fromId(DEFAULT_AUDIO_CHANNEL);
             status = Status.IDLE;
         }
 
@@ -949,7 +1242,7 @@ public final class BridgeAudioUnit extends BridgeUnit
                 "id", id,
                 "source", source,
                 "type", type,
-                "stream", stream,
+                "stream", channel.name(),
                 "status", status.name().toLowerCase());
             else return MapUtils.createMap("status", status.name().toLowerCase());
         }

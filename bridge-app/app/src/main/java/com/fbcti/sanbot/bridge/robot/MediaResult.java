@@ -20,10 +20,13 @@ import java.util.Map;
  * result code, description and/or media data. If no media data is available, @c bytes will be a
  * zero-length array, and @c mimeType will be @c null.
  *
- * @version     1.0.001
- * @date        25 Jul 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class MediaResult extends BridgeResult
 {
@@ -36,14 +39,12 @@ public final class MediaResult extends BridgeResult
     /** Optional metadata. */
     private final Map<String, Object> metadata;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
      * Creates a new MediaResult instance.
      *
-     * The method parameters are copied to class member variables.
+     * Constructor arguments are copied to class member variables.
      *
      * @param   code            result code
      * @param   description     optional human-readable result description
@@ -63,9 +64,9 @@ public final class MediaResult extends BridgeResult
         this.metadata = (metadata != null) ? metadata : new LinkedHashMap<>();
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Creates a MediaResult instance from specified values.
@@ -156,7 +157,6 @@ public final class MediaResult extends BridgeResult
         return new MediaResult(Code.FAILURE, description, null, null, null);
     }
 
-
     /**
      * Creates a MediaResult from a DataResult instance that does includes media data.
      *
@@ -197,12 +197,26 @@ public final class MediaResult extends BridgeResult
         return fromDataResult(result, null, null);
     }
 
-    /** Returns raw media data */
+    /**
+     * Returns raw media data
+     *
+     * @return  byte array containing raw media data
+     */
     public byte[] getBytes() { return bytes; }
 
-    /** Returns media MIME type. */
+    /**
+     * Returns media MIME type.
+     *
+     * @return  string specifying media MIME type
+     */
     public String getMimeType() { return mimetype; }
 
-    /** Returns metadata. */
+    /**
+     * Returns meta data.
+     *
+     * @return  Java @c Map instance containing meta data
+     */
     public Map<String, Object> getMetaData() { return metadata; }
+
+    //endregion
 }

@@ -79,23 +79,23 @@ import java.util.Map;
  * the default format is @e JPEG, do not set the @c format parameter unless there is a good reason
  * to do so.
  *
- * @version     1.0.001
- * @date        4 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class AndroidCameraUnit extends BridgeCameraUnit
 {
     /** Source label used for log messages. */
 //    private static final String TAG = "AndroidCameraUnit";
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new AndroidCameraUnit instance.
+     * Creates a new AndroidCameraUnit instance.
      *
      * The base class constructor is called to set the Android application context, copy the
      * persistent bridge configuration and callback host to member variables, and set the camera
@@ -114,16 +114,16 @@ public final class AndroidCameraUnit extends BridgeCameraUnit
         super(context, config, eventHost, AndroidCameraManager.CAMERA_NAME);
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** PUBLIC METHODS ***
 
     /**
      * Performs unit initialization tasks.
      *
      * The Android camera manager is copied to a member variable, and the unit status is set.
      *
-     * @param   cameraManager Android camera manager
+     * @param   cameraManager   Android camera manager
      */
     public synchronized void init(AndroidCameraManager cameraManager)
     {
@@ -160,12 +160,14 @@ public final class AndroidCameraUnit extends BridgeCameraUnit
      *
      * @return  Java Map instance containing status data
      */
-    @NonNull
     @Override
+    @NonNull
     public synchronized Map<String, Object> buildStatusData()
     {
         Map<String, Object> data = super.buildStatusData();
         data.put("cameraManager", (cameraManager != null) ? cameraManager.buildStatusData() : "<not available>");
         return data;
     }
+
+    //endregion
 }

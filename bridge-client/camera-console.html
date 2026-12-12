@@ -480,6 +480,7 @@
         <a class="suite-link" href="websocket-console.html">WebSocket Console</a>
         <a class="suite-link" href="rest-console.html">REST Console</a>
         <a class="suite-link current" href="camera-console.html">Camera Console</a>
+        <a class="suite-link" href="audio-console.html">Audio Console</a>
         <a class="suite-link" href="dashboard-console.html">Dashboard Console</a>
         <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">Dark mode</button>
     </nav>
@@ -520,6 +521,10 @@
                 <button class="ghost" id="checkStatus">Check Status</button>
                 <a class="link-btn ghost" id="openFeed" href="#" target="_blank" rel="noopener">Open Feed Tab</a>
             </div>
+            <div class="button-row" role="group" aria-label="Live microphone audio">
+                <button class="secondary" type="button" data-audio-mute="true">Mute Live Audio</button>
+                <button class="secondary" type="button" data-audio-mute="false">Unmute Live Audio</button>
+            </div>
         </div>
     </section>
 
@@ -556,7 +561,7 @@
         </div>
         <div class="card info">
             <strong>Status Output</strong>
-            <pre id="statusOutput">Press Check Status to load bridge state.</pre>
+            <pre id="statusOutput" aria-live="polite">Press Check Status to load bridge state.</pre>
         </div>
     </section>
 </div>
@@ -572,6 +577,7 @@
     const placeholder = document.getElementById('placeholder');
     const viewerStatus = document.getElementById('viewerStatus');
     const statusOutput = document.getElementById('statusOutput');
+    const audioMuteButtons = document.querySelectorAll('[data-audio-mute]');
     const refreshFaceButton = document.getElementById('refreshFace');
     const openFeed = document.getElementById('openFeed');
     let lastCaptureUrl = '';
@@ -636,6 +642,27 @@
         } catch (error) {
             statusOutput.textContent = String(error);
             viewerStatus.textContent = 'Status failed';
+        }
+    }
+
+    async function requestAudioMute(mute) {
+        audioMuteButtons.forEach((button) => { button.disabled = true; });
+        statusOutput.textContent = mute ? 'Muting live audio…' : 'Unmuting live audio…';
+        try {
+            const response = await fetch(`${buildBaseUrl()}/v1/command/audio/mute`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKeyInput.value.trim() },
+                body: JSON.stringify({ mic: mute })
+            });
+            const payload = await response.json();
+            if (!response.ok || !isSuccessResponse(payload)) {
+                throw new Error(bridgeErrorMessage(payload));
+            }
+            statusOutput.textContent = mute ? 'Live audio muted.' : 'Live audio unmuted.';
+        } catch (error) {
+            statusOutput.textContent = `Audio mute request failed. ${error.message}`;
+        } finally {
+            audioMuteButtons.forEach((button) => { button.disabled = false; });
         }
     }
 
@@ -723,6 +750,9 @@
     document.getElementById('refreshImage').addEventListener('click', refreshImage);
     refreshFaceButton.addEventListener('click', refreshFace);
     document.getElementById('checkStatus').addEventListener('click', checkStatus);
+    audioMuteButtons.forEach((button) => {
+        button.addEventListener('click', () => requestAudioMute(button.dataset.audioMute === 'true'));
+    });
     baseUrlInput.addEventListener('input', updateDerivedUrls);
     apiKeyInput.addEventListener('input', updateDerivedUrls);
 

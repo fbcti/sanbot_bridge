@@ -1,6 +1,6 @@
 apply plugin: 'com.android.application'
 
-def productVersion = "1.0.007"
+def productVersion = "1.1.001"
 def externalBuildDir = System.getenv("SANBOTBRIDGE_BUILD_DIR")
 if (externalBuildDir != null && !externalBuildDir.trim().isEmpty()) {
     buildDir = file(externalBuildDir)

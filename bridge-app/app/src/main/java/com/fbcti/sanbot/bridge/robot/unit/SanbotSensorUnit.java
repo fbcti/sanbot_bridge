@@ -72,10 +72,13 @@ import java.util.Map;
  * registered it remains registered. If at run-time the listener is disabled, the event handler will
  * still be invoked but will simply ignore the received events.
  *
- * @version     1.0.001
- * @date        21 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  *
  * @todo    21/09/2026 - Check PO sensors, remove if not supported.
  */
@@ -164,12 +167,10 @@ public final class SanbotSensorUnit extends BridgeUnit
     /** Helper responsible for orientation storage, sensitivity, and change calculation. */
     private final OrientationData orientationData = new OrientationData();
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotSensorUnit instance.
+     * Creates a new SanbotSensorUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variables, and
      * copies the persistent configuration to a member variable
@@ -190,10 +191,13 @@ public final class SanbotSensorUnit extends BridgeUnit
         this.config = config;
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Sensor Unit Operations
-     *
-     * @{ 
+     * @name    Sensor Unit Operations
+     * @{
      */
 
     /**
@@ -278,14 +282,10 @@ public final class SanbotSensorUnit extends BridgeUnit
 
     /** @} */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
-     * The active hardware manager and speech manager are copied to memer variablss, the (groups of)
+     * The active hardware manager and speech manager are copied to memer variables, the (groups of)
      * sensors are initialized, and the unit status is set.
      *
      * @param   hardwareManager active Sanbot @c HardWareManager API instance
@@ -335,8 +335,8 @@ public final class SanbotSensorUnit extends BridgeUnit
      *
      * @return  Java @c Map instance containing status data
      */
-    @NonNull
     @Override
+    @NonNull
     public Map<String, Object> buildStatusData()
     {
         Map<String, Object> data = super.buildStatusData();
@@ -352,9 +352,9 @@ public final class SanbotSensorUnit extends BridgeUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** PRIVATE METHODS ***
 
     /**
      * Sets updated sensor parameters.
@@ -414,7 +414,7 @@ public final class SanbotSensorUnit extends BridgeUnit
      * persistent configuration. If different, the enabled state is updated in the configuration
      * and initSensor() is called to re-initialize the sensors.
      *
-     * @param   enable          id @c true (@c false) the sensor is enabled (disabled)
+     * @param   enable          if @c true (@c false) the sensor is enabled (disabled)
      */
     private void updateSensorStates(boolean enable)
     {
@@ -513,7 +513,7 @@ public final class SanbotSensorUnit extends BridgeUnit
     /**
      * Initialize (or re-initialize) obstacle sensor event listener.
      *
-     * @param   params          Java @c Map instance containing sensor parameters
+         * @param   params      Java @c Map instance containing sensor parameters
      *
      * No parameters are supported for the obstacle sensor.
      */
@@ -642,15 +642,19 @@ public final class SanbotSensorUnit extends BridgeUnit
         infraredData.reset();
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** CLASS BridgeTouchListener ***
 
     /**
      * Receives touch sensor callback invocations.
      */
     private final class BridgeTouchListener implements TouchSensorListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if one of the touch sensor triggers an event.
          *
@@ -691,11 +695,19 @@ public final class SanbotSensorUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region  *** CLASS BridgeOrientationListener ***
+
     /**
      * Receives orientation sensor callback invocations.
      */
     private final class BridgeOrientationListener implements GyroscopeListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if orientation check result is received.
          *
@@ -717,9 +729,9 @@ public final class SanbotSensorUnit extends BridgeUnit
          * values from the event data. If that method returns a non-null result, an event containing
          * the updated data is relayed to the bridge service.
          *
-         * @param   yaw         angle of rotation around vertical axis (cardinal direction)
-         * @param   pitch       angle of up-down rotation (tilt)
-         * @param   roll        angle of left-right rotation (bank)
+         * @param   yaw             angle of rotation around vertical axis (cardinal direction)
+         * @param   pitch           angle of up-down rotation (tilt)
+         * @param   roll            angle of left-right rotation (bank)
          */
         @Override
         public void gyroscopeData(float yaw, float pitch, float roll)
@@ -733,11 +745,19 @@ public final class SanbotSensorUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region  *** CLASS BridgeObstacleListener ***
+
     /**
      * Handles obstacle sensor events.
      */
     private final class BridgeObstacleListener implements ObstacleListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if the obstacle sensor triggers an event.
          *
@@ -758,11 +778,19 @@ public final class SanbotSensorUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region  *** CLASS BridgePassiveIRListener ***
+
     /**
      * Receives passive infrared (PIR) sensor callback invocations.
      */
     private final class BridgePassiveIRListener implements PIRListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if one of passive infrared (PIR) sensors triggers an event.
          *
@@ -786,11 +814,19 @@ public final class SanbotSensorUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region  *** CLASS BridgeActiveIRListener ***
+
     /**
      * Receives infrared sensor callback invocations.
      */
     private final class BridgeActiveIRListener implements InfrareListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if one of active infrared (AIR) sensors triggers an event.
          *
@@ -813,11 +849,19 @@ public final class SanbotSensorUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region  *** CLASS BridgeVoiceLocateListener ***
+
     /*
      * Receives voice location callback invocations.
      */
     private final class BridgeVoiceLocateListener implements VoiceLocateListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if voice locate triggers an event.
          *
@@ -837,6 +881,10 @@ public final class SanbotSensorUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region *** PROOF-OF-CONCEPT ***
+
     /*
      * POC: Receives charge status callback invocations.
      *
@@ -846,8 +894,8 @@ public final class SanbotSensorUnit extends BridgeUnit
          * Called if charge status event is received.
          *
          *
-         * @param   i1              to be determined
-         * @param   i2              to be determined
+         * @param   i1          to be determined
+         * @param   i2          to be determined
          *
         @Override
         public void onChargeStatus(int i1, int i2)
@@ -882,8 +930,8 @@ public final class SanbotSensorUnit extends BridgeUnit
          *
          * Called if obstacle status changes.
          *
-         * @param   i1              to be determined
-         * @param   i2              to be determined
+         * @param   i1          to be determined
+         * @param   i2          to be determined
          *
         @Override
         public void onObstacleStatus(int i1, int i2)
@@ -901,8 +949,8 @@ public final class SanbotSensorUnit extends BridgeUnit
          *
          * Called if wheel obstacle status changes.
          *
-         * @param   i1              to be determined
-         * @param   i2              to be determined
+         * @param   i1          to be determined
+         * @param   i2          to be determined
          *
         @Override
         public void onWheelObstacleStatus(int i1, int i2)
@@ -928,4 +976,6 @@ public final class SanbotSensorUnit extends BridgeUnit
             BridgeLog.apievent("SanbotSDK", "KeyStatusListener", "onKeyStatus", code, status);
         }
     }*/
+
+    //endregion
 }

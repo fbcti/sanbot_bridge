@@ -17,22 +17,23 @@ import com.sanbot.opensdk.beans.OperationResult;
  * code, description and/or data, or directly from an instance of the Sanbot SDK @c OperationResult
  * class.
  *
- * @version     1.0.001
- * @date        24 Jun 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class DataResult extends BridgeResult
 {
     /** Optional result data. */
     private final String data;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new DataResult instance.
+     * Creates a new DataResult instance.
      *
      * The constructor is declared @c private, instances of this class must be created using the
      * static factory methods.
@@ -55,9 +56,9 @@ public final class DataResult extends BridgeResult
         else this.data = gson.toJson(data);
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Creates a bridge result object from specified values.
@@ -281,10 +282,12 @@ public final class DataResult extends BridgeResult
         return new DataResult(Code.SUCCESS, "operation_emulated", null);
     }
 
-    /***********************************************************************************************
-     * PUBLIC GETTERS/SETTERS
-     **********************************************************************************************/
-
-    /** Returns structured data. */
+    /**
+     * Returns structured data.
+     *
+     * @return  string representation of structures data
+     */
     public String getData() { return data; }
+
+    //endregion
 }

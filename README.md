@@ -14,10 +14,12 @@ Sanbot Bridge/
 │   ├── settings.gradle
 │   ├── build.gradle
 │   ├── gradlew
+│   ├── API_REFERNCE.md           API reference
 │   ├── README.md                 Application details
 │   ├── app/                      Android application module
 │   └── doc                       Doxygen documentation
 ├── bridge-client/                Browser client files
+│   ├── audio-console.html        Audio stream listener
 │   ├── camera-console.html       Camera stream and snapshot viewer
 │   ├── dashboard-console.html    Compiled robot demonstration dashboard
 │   ├── rest-console.html         REST API explorer
@@ -41,22 +43,22 @@ The Android application runs directly on the robot and provides the service that
 - A background service that owns HTTP/WebSocket connectivity and coordinates robot-facing units.
 - REST media endpoints and WebSocket request, response, and event routing.
 
-See [here](bridge-app\README.md) for Android Studio setup, vendor SDK requirements, build commands, runtime storage, architecture, and version history.
+See `README.md` in main project folder for Android Studio setup, vendor SDK requirements, build commands, runtime storage, architecture, and version history.
 
 ### Browser clients
 
-The browser clients connect to a running bridge over the network. They cover low-level REST and WebSocket exploration, camera checks, and a simplified demonstration dashboard. Because they are ordinary browser files, they can be opened locally or hosted by a normal static HTTP server. See [here](bridge-client\README.md) for details.
+The browser clients connect to a running bridge over the network. They cover low-level REST and WebSocket exploration, camera checks, and a simplified demonstration dashboard. Because they are ordinary browser files, they can be opened locally or hosted by a normal static HTTP server. See `README.md` file in `bridge-client` folder for details.
 
 ### Protocol
 
-The default REST base URL is `http://<robot-ip>:8088` and the WebSocket endpoint is `ws://<robot-ip>:8088/ws`. The default API key is `sanbot-bridge` unless it has been changed in the Android application settings.
+The default REST base URL is `http://<robot-ip>:8088` and the WebSocket endpoint is `ws://<robot-ip>:8088/json`. The default API key is `sanbot-bridge` unless it has been changed in the Android application settings.
 
-The protocol supports info, query, command, and media requests. WebSocket clients authorize with `read`, `module`, or `full` access; only `full` access is exclusive. See [here](bridge-app\API-REFERENCE.md) for all routes, request and response shapes, commands, media operations, and events.
+The protocol supports info, query, command, and media requests. WebSocket clients authorize with `read`, `module`, or `full` access; only `full` access is exclusive. See `API-REFERENCE.md` file in `bridge-app` folder for all routes, request and response shapes, commands, media operations, and events.
 
 ### Getting started
 
 1. Open `bridge-app` in Android Studio.
-2. Add the required vendor SDK files described in [here](bridge-app\README.md).
+2. Add the required vendor SDK files described in `README.md` file in `bridge-app` folder.
 3. Build and run either the robot or emulator flavor.
 4. Confirm that the bridge is reachable at `http://<robot-ip>:8088/status`.
-5. Open one of the files in `bridge-client` and configure the robot address and API key.
+5. Open one of the files in `bridge-client` folder and configure the robot address and API key.

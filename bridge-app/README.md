@@ -1,6 +1,6 @@
 # Android application
 
-This document describes the Android Studio project under `bridge-app`. For the repository-level overview and browser clients, see [here](README.md). For request and event details, see [here](..\API-REFERENCE.md).
+This document describes the Android Studio project under `bridge-app`. For the repository-level overview and browser clients, see see [here](../bridge-client/README.md). For request and event details, see [here](../API-REFERENCE.md).
 
 The bridge app is an Android application that turns a Sanbot robot into a network-accessible automation endpoint. Its main purpose is to expose the robot's local capabilities through a stable bridge layer so that external clients can control motion, speech, lighting, sensors, camera features, audio, and selected screen behavior over REST and WebSocket APIs. In practice, the application acts as the robot-side runtime that accepts remote requests, translates them into Sanbot SDK or Android operations, and returns structured results to the caller.
 
@@ -108,32 +108,27 @@ From a maintenance perspective, the most important thing to understand is that S
 
 ## Version history
 
+- **1.1.001 (Dec 2026)**
+  - NEW: Added audio streaming over WebSocket `/audio` path.
+  - CHANGE: Changed payload for `command:info:volume` and `command:audio:volume` messages
+  - CHANGE: WebSocket path for commands, responses and events change to `/json`
+  - REFACTOR: complete code refactor (1.1.001)
 - **1.0.007 (Oct 2026)**
-   - NEW: External module configuration and management added. New messages are `info:external:modules`,
-     `command:external:start` and `command:external:stop`.
+  - NEW: External module configuration and management added. New messages are `info:external:modules`, `command:external:start` and `command:external:stop`.
 - **1.0.006 (Oct 2026)**
-   - CHANGE: `command:robot:turn` now accepts signed angles, and `command:head:turn` and
-     `command:head:nod` accept signed angles for relative motion.
-   - NEW: External module support is added. This allows applications to control the robot via the
-     bridge application.
-   - CHANGE: Script support is removed.
+  - CHANGE: `command:robot:turn` now accepts signed angles, and `command:head:turn` and `command:head:nod` accept signed angles for relative motion
+  - NEW: External module support is added. This allows applications to control the robot via the bridge application.
+  - CHANGE: Script support is removed.
 - **1.0.004 (9 Oct 2026)**
-  - NEW: A `flush` parameter is added to the Android text-to-speech `say` command to cancel current
-    and queued operations.
-  - NEW: A `nowait` parameter is added to robot motion commands to immediately execute the command
-    as in application versions prior to 1.0.003.
+  - NEW: A `flush` parameter is added to the Android text-to-speech `say` command to cancel current and queued operations.
+  - NEW: A `nowait` parameter is added to robot motion commands to immediately execute the command as in application versions prior to 1.0.003.
 - **1.0.003 (5 Oct 2026)**
-  - FIXED: The `command:speech:say` command now correctly applies configured text-to-speech
-    values for parameters that are not explicitly specified in the request instead of falling back
-    to default parameters.
+  - FIXED: The `command:speech:say` command now correctly applies configured text-to-speech values for parameters that are not explicitly specified in the request instead of falling back to default parameters.
   - NEW: Robot motion commands are queued so the command is only executed if previous operations are
     either completed or timed out.
-  - CHANGED: The event:robot:wheels event is split: for all statuses not equal to 0 a new event
-    `event:robot:move` is introduced with the status in the event data; for status 0 the event is
-    now `event:robot:stop` without event data.
+  - CHANGED: The event:robot:wheels event is split: for all statuses not equal to 0 a new event `event:robot:move` is introduced with the status in the event data; for status 0 the event is now `event:robot:stop` without event data.
 - **1.0.002 (26 Sep 2026)**
   - ADDED: Video recording (`command:video:record`, `command:video:stop`).
-  - ADDED: Listing and removing audio and video recording files (`command:video:list`,
-    `media:video:remove`).
+  - ADDED: Listing and removing audio and video recording files (`command:video:list`, `media:video:remove`).
 - **1.0.001 (24 Sep 2026)**
   — Initial version.

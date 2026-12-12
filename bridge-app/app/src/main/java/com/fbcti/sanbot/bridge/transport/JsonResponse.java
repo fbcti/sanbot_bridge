@@ -18,25 +18,24 @@ import com.google.gson.JsonObject;
  * Instances of this class are sent to clients to report the outcome of @c info and @c command
  * bridge requests. The response object is immutable - all member variables are declared @c final.
  *
- * @version     1.0.006
- * @date        21 Jul 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: added clientUnavailable() method (1.0.006)
+ * - code refactor (1.1.001)
+ * - added clientUnavailable() method (1.0.006)
  */
 public class JsonResponse extends BridgeResponse
 {
     /** Structured payload data. */
     public final JsonElement data;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a nwe instance of JsonResponse class from individual bridge request parameters.
+     * Creates a new JsonResponse instance from individual bridge request parameters.
      *
      * Response properties are copied to member variables. The constructor is declared @c private,
      * instances of this class must be created using the static factory methods.
@@ -56,12 +55,12 @@ public class JsonResponse extends BridgeResponse
     }
 
     /**
-     * Constructs a nwe instance of JsonResponse class from BridgeRequest instance.
+     * Creates a new JsonResponse instance from a BridgeRequest instance.
      *
      * Response properties are copied to member variables. The constructor is declared @c private,
      * instances of this class must be created using the static factory methods.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   code            HTTP-like response status code
      * @param   message         human-readable response message
      * @param   data            structured response data
@@ -71,6 +70,10 @@ public class JsonResponse extends BridgeResponse
         super(request, code, message);
         this.data = data;
     }
+
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * @name    Public Static Factory Methods
@@ -117,7 +120,7 @@ public class JsonResponse extends BridgeResponse
     /**
      * Creates a response object with explicitly supplied structured data.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   code            HTTP-like response status code
      * @param   message         human-readable response message
      * @param   data            structured response data
@@ -133,7 +136,7 @@ public class JsonResponse extends BridgeResponse
     /**
      * Creates a response object without structured data.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   code            HTTP-like response status code
      * @param   message         human-readable response message
      *
@@ -151,7 +154,7 @@ public class JsonResponse extends BridgeResponse
      * A JSON object is created from the bridge result object, the result code and result message
      * are set according to the error code in the bridge result.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   result          bridge result data
      *
      * @return  instance of @c JsonResponse class
@@ -170,7 +173,7 @@ public class JsonResponse extends BridgeResponse
      * Both response code and response message are specified by method parameters. Structured
      * response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   code            HTTP-like response status code
      * @param   message         human-readable response message
      *
@@ -188,7 +191,7 @@ public class JsonResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by method parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -205,7 +208,7 @@ public class JsonResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by method parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -222,7 +225,7 @@ public class JsonResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by method parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -239,7 +242,7 @@ public class JsonResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by method parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -256,7 +259,7 @@ public class JsonResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by function parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -273,7 +276,7 @@ public class JsonResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by function parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -290,7 +293,7 @@ public class JsonResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by function parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -319,10 +322,6 @@ public class JsonResponse extends BridgeResponse
 
     /** @} */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Returns a JSON object containing the bridge response data.
      *
@@ -348,14 +347,15 @@ public class JsonResponse extends BridgeResponse
      *
      * @return  string containing JSON representation of bridge response object
      */
+    @NonNull
     public String toString()
     {
         return toJson().toString();
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Converts a bridge result object into a JSON object.
@@ -390,8 +390,10 @@ public class JsonResponse extends BridgeResponse
     private static boolean hasData(JsonElement data)
     {
         if ((data == null) || (data.isJsonNull())) return false;
-        if (data.isJsonObject()) return data.getAsJsonObject().entrySet().isEmpty() == false;
-        if (data.isJsonArray()) return data.getAsJsonArray().size() > 0;
+        if (data.isJsonObject()) return (data.getAsJsonObject().entrySet().isEmpty() == false);
+        if (data.isJsonArray()) return (data.getAsJsonArray().size() > 0);
         return true;
     }
+
+    //endregion
 }

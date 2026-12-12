@@ -18,10 +18,13 @@ import java.util.Map;
  * object also tracks the last relayed values so events can be filtered using the configured
  * sensitivity.
  *
- * @version     1.0.001
- * @date        9 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class OrientationData
 {
@@ -60,9 +63,7 @@ public final class OrientationData
     /** Flag specifying if an event has been relayed already. */
     private boolean isSent = false;
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //region *** PUBLIC METHODS ***
 
     /**
      * Updates orientation data snapshot and returns event payload if sensitivity threshold is met.
@@ -132,8 +133,8 @@ public final class OrientationData
      *
      * @return  string representation of cached orientation data
      */
-    @NonNull
     @Override
+    @NonNull
     public synchronized String toString()
     {
         if (isSet()) return String.format("yaw=%.1f, pitch=%.1f, roll=%.1f", currentSnapshot.yaw, currentSnapshot.pitch, currentSnapshot.roll);
@@ -161,9 +162,9 @@ public final class OrientationData
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Returns @c true if orientation data snapshot is available.
@@ -219,8 +220,8 @@ public final class OrientationData
     /**
      * Converts absolute angle change to percentage of specified range.
      *
-     * @param   change      absolute angle change
-     * @param   range       angle range
+     * @param   change          absolute angle change
+     * @param   range           angle range
      *
      * @return  relative change, i.e. change as percentage of range
      *
@@ -244,12 +245,12 @@ public final class OrientationData
         return Math.round(value * 10.0) / 10.0;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS OrientationSnapshot ***
 
     /**
-     * Stores snapshot of the current orientation values.
+     * Represents snapshot of the current orientation values.
      *
      * A orientation data snapshot specifies a timestamp, yaw, pitch, and roll.
      */
@@ -267,8 +268,12 @@ public final class OrientationData
         /** Roll angle in degrees. */
         double roll = 0.0;
 
+        /*******************************************************************************************
+         * PACKAGE-PRIVATE METHODS
+         ******************************************************************************************/
+
         /**
-         * Store values of yaw, pitch and roll.
+         * Stores values of yaw, pitch and roll.
          *
          * @param   yaw         angle of rotation around vertical axis (cardinal direction)
          * @param   pitch       angle of up-down rotation (tilt)
@@ -285,7 +290,7 @@ public final class OrientationData
         /**
          * Copy yaw, pitch and roll from existing class instance.
          *
-         * @param   source          instance of OrientationSnapshot from which to copy data
+         * @param   source      instance of OrientationSnapshot from which to copy data
          */
         void copyFrom(OrientationSnapshot source)
         {
@@ -309,4 +314,6 @@ public final class OrientationData
             this.roll = 0.0;
         }
     }
+
+    //endregion
 }

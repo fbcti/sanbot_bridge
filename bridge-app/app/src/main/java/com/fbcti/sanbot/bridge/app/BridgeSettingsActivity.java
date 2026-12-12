@@ -37,15 +37,18 @@ import com.fbcti.sanbot.bridge.util.ValueUtils;
  * button can be clicked to reset the settings to their default values. Changes do take effect after
  * restarting the bridge application.
  *
- * @version     1.0.001
- * @date        5 Sep 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public class BridgeSettingsActivity extends AppCompatActivity
 {
     /**
-     * @name User Interface Controls
+     * @name       User Interface Controls
      * @{
      */
 
@@ -79,6 +82,34 @@ public class BridgeSettingsActivity extends AppCompatActivity
      * These callbacks override methods implemented by the Sanbot SDK @c BindBaseActivity class.
      * @{ 
      */ 
+
+    //region *** PUBLIC METHODS ***
+
+    /**
+     * Callback invoked when menu is created.
+     *
+     * If the menu item linked to the @e Back button in the tool bar is selected the activity is
+     * closed, and the method returns @c true to stop further handling of the event. For other
+     * menu options the method calls the handler implemented by the @c AppCompatActivity base class.
+     *
+     * @param   item            selected menu item
+     *
+     * @return  @c true for handled events, return value of default handler for other events
+     */
+    @Override
+    public boolean onOptionsItemSelected(@NonNull MenuItem item)
+    {
+        if (item.getItemId() == android.R.id.home)
+        {
+            finish();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Callback invoked when activity is created.
@@ -150,33 +181,11 @@ public class BridgeSettingsActivity extends AppCompatActivity
         updateUIControls();
     }
 
-    /**
-     * Callback invoked when menu is created.
-     *
-     * If the menu item linked to the @e Back button in the tool bar is selected the activity is
-     * closed, and the method returns @c true to stop further handling of the event. For other
-     * menu options the method calls the handler implemented by the @c AppCompatActivity base class.
-     *
-     * @param   item            selected menu item
-     *
-     * @return  @c true for handled events, return value of default handler for other events
-     */
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item)
-    {
-        if (item.getItemId() == android.R.id.home)
-        {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
     /** @} */
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Saves the bridge settings.
@@ -260,7 +269,7 @@ public class BridgeSettingsActivity extends AppCompatActivity
     /**
      * Updates user interface controls with values from the specified configuration settings.
      *
-     * @param   config          configuration settings to display
+     * @param   config      configuration settings to display
      */
     private void setConfigControls(@NonNull BridgeConfig config)
     {
@@ -458,4 +467,6 @@ public class BridgeSettingsActivity extends AppCompatActivity
     {
         return ((homeAlarmDetectionSwitch == null) || (homeAlarmDetectionSwitch.isChecked()));
     }
+
+    //endregion
 }

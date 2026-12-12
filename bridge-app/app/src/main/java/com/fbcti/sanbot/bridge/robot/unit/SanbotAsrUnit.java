@@ -31,13 +31,14 @@ import com.sanbot.opensdk.function.unit.interfaces.speech.WakenListener;
  * grammar file may contan up to 20 entries that translate spoken phrases to a topic and action. For
  * now the parsed result is unknown, and the recognized text is returned as-is.
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: multiple event names updated (1.1.003)
+ * - code refactor (1.1.001)
+ * - multiple event names updated (1.0.003)
  */
 public final class SanbotAsrUnit extends BridgeUnit
 {
@@ -54,17 +55,15 @@ public final class SanbotAsrUnit extends BridgeUnit
     private final WakenListener wakenListener = new BridgeWakenListener();
 
     /** Listener for speech recognition events. */
-    private final RecognizeListener recognizeListener = new BirgdeRecognizeListener();
+    private final RecognizeListener recognizeListener = new BridgeRecognizeListener();
 
     /** Current speech recognizion volume. */
     private volatile Integer speechVolume = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotAsrUnit instance.
+     * Creates a new SanbotAsrUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variable, the
      * persistent bridge configuration object is copied to a class member variable.
@@ -83,9 +82,9 @@ public final class SanbotAsrUnit extends BridgeUnit
         this.config = config;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    // *** PUBLIC METHODS ***/
 
     /**
      * Performs unit initialization tasks.
@@ -148,15 +147,19 @@ public final class SanbotAsrUnit extends BridgeUnit
         return DataResult.success(MapUtils.createMap("platform", "Sanbot", "enabled", config.getEnableAsr()));
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS BridgeWakenListener ***
 
     /**
      * Receives speech engine sleep/wakeup callback invocations.
      */
     private final class BridgeWakenListener implements WakenListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if speech engine has woken up.
          */
@@ -178,7 +181,7 @@ public final class SanbotAsrUnit extends BridgeUnit
         /**
          * Called if speech engine wake/sleep status has changed.
          *
-         * @param   status          @c true (@c false) if speech engine is in wake (sleep) state
+         * @param   status      @c true (@c false) if speech engine is in wake (sleep) state
          */
         @Override
         public void onWakeUpStatus(boolean status)
@@ -188,11 +191,19 @@ public final class SanbotAsrUnit extends BridgeUnit
         }
     }
 
+    //endregion
+
+    //region *** CLASS BridgeRecognizeListener ***
+
     /**
      * Handles speech recognition events from Sanbot @c SpeechManager API.
      */
-    private final class BirgdeRecognizeListener implements RecognizeListener
+    private final class BridgeRecognizeListener implements RecognizeListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if speech recognition starts.
          */
@@ -276,4 +287,6 @@ public final class SanbotAsrUnit extends BridgeUnit
             publishEvent(BridgeProtocol.MODULE_SPEECH, "recognize_error", MapUtils.createMap("code", code, "subcode", subcode));
         }
     }
+
+    //endregion
 }

@@ -14,19 +14,26 @@ import java.util.Date;
 import java.util.Map;
 
 /**
- * Buffers a single video frame received from one of the supported camera.
+ * Stores the latest camera frame for video streams and snapshots.
  *
- * This class buffers a single video frame received from one of the camera manager classes that
- * implement the BridgeCameraManager interface. The frame is stored as received, i.e. as a byte
- * array containing raw image data and specified values for the image type, width and height. If
- * either getVideoFrame() or getSnapshot() )is called to retrieve the frame for video streaming, an
- * Image instance constructed from the frame data is returned. Metadata is added by getSnapshot(),
- * but not by getVideoFrame() since returning video frames is time-critical.
+ * The camera manager replaces the stored frame whenever a new one arrives. Multiple clients can
+ * read the same frame without removing it. Each streaming client tracks its last frame so it
+ * can skip older frames and resume from the latest one.
  *
- * @version     1.0.001
- * @date        8 Sep 2026
+ * An @c AudioCapture owns one microphone subscription and its per-consumer FIFO queue. Reading
+ * from an audio capture removes the oldest frame for that consumer.
+ *
+ * The buffer stores the frame bytes, image type, and dimensions. Both getVideoFrame() and
+ * getImage() return an @c Image built from the stored frame. The getImage() method also attaches
+ * the frame metadata.
+ *
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class VideoFrameBuffer
 {
@@ -51,9 +58,7 @@ public final class VideoFrameBuffer
     /** Number of received frames. */
     private long numReceived = 0L;
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //region *** PUBLIC METHODS ***
 
     /**
      * Initializes the frame buffer.
@@ -118,7 +123,6 @@ public final class VideoFrameBuffer
         return Image.create(bytes, type, width, height, timestamp, null);
     }
 
-    @Nullable
     /**
      * Returns buffered frame if available.
      *
@@ -126,6 +130,7 @@ public final class VideoFrameBuffer
      *
      * @return  Image instance containing buffered frame, or @c null if capture is not available
      */
+    @Nullable
     public synchronized Image getImage()
     {
         if ((bytes == null) || (bytes.length == 0) || (width <= 0) || (height <= 0)) return null;
@@ -160,4 +165,6 @@ public final class VideoFrameBuffer
         data.put("framesReceived", numReceived);
         return data;
     }
+
+    //endregion
 }

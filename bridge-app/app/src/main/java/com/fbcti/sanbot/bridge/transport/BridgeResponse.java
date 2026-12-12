@@ -7,13 +7,14 @@ package com.fbcti.sanbot.bridge.transport;
 /**
  * Abstract base class for bridge responses that share request envelope and HTTP-like status data.
  *
- * @version     1.0.006
- * @date        20 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: added additional response 409 and 413 (1.1.006)
+ * - code refactor (1.1.001)
+ * - added response codes 409 and 413 (1.0.006)
  */
 public abstract class BridgeResponse
 {
@@ -74,12 +75,12 @@ public abstract class BridgeResponse
     /** Human-readable response message. */
     public final String message;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs the base portion of a bridge response from individual bridge request properties.
+     * Creates the base portion of a bridge response from individual bridge request properties.
+     *
+     * The specified response parameters are copied to member variables.
      *
      * @param   id              request id
      * @param   type            request type
@@ -99,7 +100,10 @@ public abstract class BridgeResponse
     }
 
     /**
-     * Constructs the base portion of a bridge response from specified @c BridgeRequest object.
+     * Creates the base portion of a bridge response from a BridgeRequest instance.
+     *
+     * Request parameters and the specified response status code and response message are copied to
+     * class members.
      *
      * @param   request         bridge request to copy envelope fields from
      * @param   code            HTTP-like response status code
@@ -115,9 +119,9 @@ public abstract class BridgeResponse
             message);
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Returns @c true if bridge request was successful.
@@ -141,4 +145,6 @@ public abstract class BridgeResponse
         if (message != null) summary.append(message);
         return summary.toString();
     }
+
+    //endregion
 }

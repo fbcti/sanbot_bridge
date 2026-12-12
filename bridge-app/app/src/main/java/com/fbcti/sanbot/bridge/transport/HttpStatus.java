@@ -4,16 +4,22 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
+import android.support.annotation.NonNull;
+
 /**
- * Provides functions for converting HTTP status codes for and from HTTP status texts.
+ * Enumerates HTTP status codes.
  *
- * @version     1.0.006
- * @date        20 Oct 2026
+ * This enumerator provides additional functions for converting HTTP status codes to and from HTTP
+ * status texts.
+ *
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: added additional response 409 and 413 (1.1.006)
+ * - code refactor (1.1.001)
+ * - added response codes 409 and 413 (1.0.006)
  */
 public enum HttpStatus
 {
@@ -38,14 +44,12 @@ public enum HttpStatus
     /** Http status text. */
     public final String text;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new HttpStatus instance.
+     * Creates a new HttpStatus value.
      *
-     * The function parameters are copied to class member variables.
+     * Constructor arguments are copied to member variables.
      *
      * @param code              HTTP status code
      * @param text              HTTP status text
@@ -56,9 +60,9 @@ public enum HttpStatus
         this.text = text;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Returns the HttpStatus enumerator value matching the specified status text.
@@ -123,8 +127,11 @@ public enum HttpStatus
      * @return  string containing both status code and text
      */
     @Override
+    @NonNull
     public String toString()
     {
         return String.format("%s %s", code, text);
     }
+
+    //endregion
 }

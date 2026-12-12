@@ -15,10 +15,13 @@ import java.util.Map;
  * Instances of this class are sent to clients to report the outcome of @c media bridge requests.
  * The response object is immutable - all member variables are declared @c final.
  *
- * @version     1.0.001
- * @date        24 Jul 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class MediaResponse extends BridgeResponse
 {
@@ -31,17 +34,15 @@ public final class MediaResponse extends BridgeResponse
     /** Optional metadata. */
     public final Map<String, Object> metadata;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructor for the MediaResponse class from BridgeRequest instance.
+     * Creates a new MediaResponse instance from a BridgeRequest instance.
      *
      * Response properties are copied to member variables. The constructor is declared @c private,
      * instances of this class must be created using the static factory methods.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   code            HTTP-like response status code
      * @param   message         human-readable response message
      * @param   bytes           raw media data
@@ -53,8 +54,12 @@ public final class MediaResponse extends BridgeResponse
         super(request, code, message);
         this.bytes = (bytes != null) ? bytes : new byte[0];
         this.mimetype = mimetype;
-        this.metadata = (metadata != null) ? metadata : new LinkedHashMap<String, Object>();
+        this.metadata = (metadata != null) ? metadata : new LinkedHashMap<>();
     }
+
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * @name    Public Static Factory Methods
@@ -64,7 +69,7 @@ public final class MediaResponse extends BridgeResponse
     /**
      * Creates a response object with explicitly supplied binary data.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   code            HTTP-like response status code
      * @param   message         human-readable result message
      * @param   bytes           raw media data
@@ -82,7 +87,7 @@ public final class MediaResponse extends BridgeResponse
     /**
      * Creates a response object without binary data.
      *
-     * @param   request         bridge request to copy envelope fields from
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   code            HTTP-like response status code
      * @param   message         human-readable result message
      *
@@ -100,7 +105,7 @@ public final class MediaResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by method parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -117,7 +122,7 @@ public final class MediaResponse extends BridgeResponse
      * The response code is fixed, the response message is specified by function parameters.
      * Structured response data is not available.
      *
-     * @param   request         bridge request objet from which to copy request properties
+     * @param   request         BridgeRequest instance from which to copy request properties
      * @param   message         human-readable response message
      *
      * @return  instance of @c JsonResponse class
@@ -129,4 +134,6 @@ public final class MediaResponse extends BridgeResponse
     }
 
     /** @} */
+
+    //endregion
 }

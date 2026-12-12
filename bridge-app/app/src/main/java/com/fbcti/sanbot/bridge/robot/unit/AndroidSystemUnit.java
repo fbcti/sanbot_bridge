@@ -8,7 +8,6 @@ import android.os.Environment;
 import android.support.annotation.NonNull;
 
 import com.fbcti.sanbot.bridge.app.BridgeEventHost;
-import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.FileUtils;
@@ -24,10 +23,13 @@ import java.util.Map;
  * This class extends the abstract BridgeUnit class to provide direct access to Android system
  * resources for screen overlay features.
  *
- * @version     1.0.001
- * @date        10 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class AndroidSystemUnit extends BridgeUnit
 {
@@ -43,12 +45,10 @@ public final class AndroidSystemUnit extends BridgeUnit
     /** Current image file name. */
     private String imageFileName = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new AndroidSystemUnit instance.
+     * Creates a new AndroidSystemUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variable.
      *
@@ -63,8 +63,12 @@ public final class AndroidSystemUnit extends BridgeUnit
         super(eventHost);
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Android System Unit Operations
+     * @name    Android System Unit Operations
      * @{
      */
 
@@ -101,16 +105,12 @@ public final class AndroidSystemUnit extends BridgeUnit
 
     /** @} */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
      * The screen manager object is copied to a class member variable, and the unit status is set.
      *
-     * @param   screenManager       Android screen manager
+     * @param   screenManager   Android screen manager
      */
     public synchronized void init(ScreenHost screenManager)
     {
@@ -144,6 +144,10 @@ public final class AndroidSystemUnit extends BridgeUnit
         return data;
     }
 
+    //endregion
+
+    //region *** INTERFACE ScreenHost ***
+
     /**
      * Defines BridgeService request callback contract.
      *
@@ -155,7 +159,7 @@ public final class AndroidSystemUnit extends BridgeUnit
         /**
          * Displays a full-screen overlay image.
          *
-         * @param   imageFile       image file to be shown
+         * @param   imageFile   image file to be shown
          *
          * @return  DataResult instance containing result data
          */
@@ -168,4 +172,6 @@ public final class AndroidSystemUnit extends BridgeUnit
          */
         DataResult hideScreenImage();
     }
+
+    //endregion
 }

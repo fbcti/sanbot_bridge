@@ -5,7 +5,7 @@ This document is the complete reference for the REST and WebSocket API implement
 ## Overview
 
 - REST base URL: `http://<robot-ip>:8088`
-- WebSocket endpoint: `ws://<robot-ip>:8088/ws`
+- Control WebSocket endpoint: `ws://<robot-ip>:8088/json`
 - Info routes: `GET /v1/info/<module>/<action>`
 - Query routes: `POST /v1/query/<module>/<action>`
 - Command routes: `POST /v1/command/<module>/<action>`
@@ -14,7 +14,27 @@ This document is the complete reference for the REST and WebSocket API implement
 - Supported request types are `info`, `query`, `command`, and `media`.
 - REST `GET` info requests are public except for `info:bridge:config`. That request and all other REST requests require the configured API key in the `X-API-Key` header or `api_key` query parameter.
 - REST `POST` requests accept a direct data object or an envelope containing an optional `id` and nested `data` object.
-- REST media endpoints return binary data. Successful WebSocket media requests return a JSON metadata frame followed by one binary frame. Continuous audio and video streaming is not supported over WebSocket.
+- REST media endpoints return binary data. Successful media requests on `/json` return a JSON metadata frame followed by one binary frame. Live audio uses the dedicated `/audio` WebSocket.
+
+## AudioStream POC
+
+Connect to `ws://<robot-ip>:8088/audio` and send this text message as the first frame, within five seconds of connecting. Use the configured Bridge API key.
+
+```json
+{"type":"command","module":"bridge","action":"authorize","data":{"key":"<api-key>"}}
+```
+
+Successful authorization starts capture and returns a text frame describing the audio.
+
+```json
+{"type":"audio-start","format":"pcm_s16le","sampleRate":8000,"channels":1,"bitsPerSample":16,"headerBytes":12}
+```
+
+Each binary message begins with a 32-bit unsigned sequence number and a 64-bit Unix timestamp in milliseconds, both in network byte order. The remaining bytes are signed little-endian PCM. Use sequence gaps to detect dropped chunks. If a listener's queue fills, Bridge drops that listener's oldest queued chunks to keep latency bounded.
+
+Close the socket to stop listening. Bridge may send an `audio-stop` text frame with a `reason` such as `unauthorized`, `audio_unavailable`, or `audio_stopped`. The POC supports four simultaneous audio connections on Sanbot hardware. The socket carries microphone audio over plain WebSocket and is intended for a trusted LAN.
+
+Use `command:audio:mute` with `{"mic": true}` to pause microphone audio delivery for all listeners or `{"mic": false}` to resume it. Listener connections stay open.
 
 ## WebSocket authorization model
 
@@ -35,7 +55,7 @@ When `full` access is unavailable, Bridge falls back to `module` access. An expl
 ## WebSocket session flow
 
 1. Connect to the WebSocket endpoint.
-2. Send `bridge:authorize` as a `type: "command"` request with `key`, `client`, and `level` in `data`. A client that provides an external module includes `provides`; a module-limited consumer includes `uses`.
+2. Send `bridge:authorize` in the first WebSocket frame within 60 seconds of connecting. Use `type: "command"` and include `key`, `client`, and `level` in `data`. A client that provides an external module includes `provides`. A module-limited consumer includes `uses`. The bridge closes idle connections when the authorization read times out. It sends close code `1008` if the initial request fails authorization.
 3. Request `full` for unrestricted command access, `module` for commands limited to the module named by `uses`, or `read` for non-command access.
 4. The `client` field is required identity metadata. The optional `provides` field registers the external module implemented by that connection. Internal Bridge module names and names provided by another active connection are rejected. The optional `uses` field specifies a command-access scope and does not register a provider.
 5. Only one connection may hold `full` access. `read` and module-specific levels are not exclusive.
@@ -382,19 +402,19 @@ The response data for this request is
 ```
 
 ### info:audio:volume
-Requests the robot to return the volume for one or more Android audio streams. The payload for this request is:
+Requests the robot to return the volume for one or more Android audio channels. The payload for this request is:
 ```json
 {
-  "stream": (optional) stream for which to retrieve volume
+  "channels": (optional) list of channels for which to return volume
 }
 ```
-Supported streams are `music`, `tts`, `system`, `alarm`, `voice_call`, `ring`, and `notification`. If no stream is specified, the volume for the `music`, `tts`, and `system` streams is returned. Volumes are expressed as percentages of their respective maximum values.
+Supported "system", "music", "alarm", "notification" and "tts", unsupported channels are ignored. If no valid channels are specified the volume for all channels is returned. The returned data contains the audio volumes as a percentage of the maximum volume.
 
 #### Example
-To retrieve the volume of the `music` stream add the following request data to the payload
+To retrieve the volume of the `music` and `tts` channels add the following request data to the payload
 ```json
 {
-  "stream": "music"
+  "channels": "music,tts"
 }
 ```
 The response data for this request is
@@ -403,7 +423,8 @@ The response data for this request is
   "errorCode": "SUCCESS",
   "description": "operation_success",
   "result": {
-    "musicVolume": 58
+    "music": 58,
+    "tts": 81
   }
 }
 ```
@@ -849,23 +870,39 @@ Instructs the robot to return a cached face image as Base64-encoded data. The pa
 The Sanbot camera unit is responsible for updating the active camera parameters with the supplied flexible parameter values. The parameters will be semi-persistent and only remain active until they are updated again or the bridge service is restarted.
 
 ### command:audio:volume
-Instructs the robot to set the volume for a single Android audio stream. The payload for this request is
+
+Instructs the robot to set the volume for one or more audio chanels. The payload for this request is
 ```json
 {
-  "stream": (optional) Android output stream,
-  "volume": (mandatory) audio volume as percentage of maximum volume
+  "<channel1>": volume,
+  "<channel2>": volume,
+  ...
 }
 ```
-Supported streams are `music`, `tts` , `system`, `alarm`, `voice_call`, `ring`, and `notification`.  If `stream` is not specified the volume for the default audio stream is set.
+Supported channels are `system`, `music`, `alarm`, `notification` and `tts`, unsupported channels are ignored. The volume is bound to the interval from 0 to 100. The payload must contain at least one valid channel to set the volume for. 
+
+### command:audio:mute
+
+Instructs the robot to set the volume for one or more audio chanels. The payload for this request is
+
+```json
+{
+  "<channel1>": true/false,
+  "<channel2>": true/false,
+  ...
+}
+```
+Supported channels are `system`, `music`, `alarm`, `notification`, `tts` and "mic", unsupported channels are ignored. Use `true` to mute and `false` to unmute. The payload must contain at least one valid channel to mute or unmute.
 
 ### command:audio:play
 Instructs the robot to start playing audio from a URL or local audio file. The payload for this request is
 ```json
 {
-  "stream": (optional) Android output stream,
+  "<channel>":: (optional) channel on which to pla audio,
   "url": (optional) HTTP(S) audio URL,
   "filename": (optional) file name relative to SanbotBridge/audio
 }
+Supported channels are `system`, `music`, `alarm`, `notification` and `tts`. At least `url` or `filename` must be specified, if both are specified `url` takes precedence.
 ```
 
 ### command:audio:record
@@ -1315,7 +1352,7 @@ Indicates that audio playback started, completed, or failed. The event data is
   "id": "playback-1",
   "source": "audio/example.mp3",
   "type": "file",
-  "stream": "music",
+  "channel": "music",
   "status": "playing"
 }
 ```

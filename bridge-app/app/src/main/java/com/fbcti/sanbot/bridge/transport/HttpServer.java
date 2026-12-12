@@ -36,10 +36,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Implements the HTTP listener and routes requests to REST or WebSocket transport methods.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - WebSocket upgrade requests for @c WS_AUDIO_PATH path are accepted for streaming audio (1.1.001)
+ * - code refactor (1.1.001)
  */
 public final class HttpServer
 {
@@ -73,9 +77,6 @@ public final class HttpServer
     /** IP server socket. */
     private ServerSocket serverSocket;
 
-    /** WebSocket path. */
-    private final String webSocketPath;
-
     /** Instance of class accepting REST transport messages. */
     private final RestTransport restTransport;
 
@@ -94,38 +95,34 @@ public final class HttpServer
     /** Thread-safe flag specifying if server is running. */
     private final AtomicBoolean running = new AtomicBoolean(false);
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new HttpServer instance.
+     * Creates a new HttpServer instance.
      *
-     * Method parameters are copied to member variables.
+     * Constructor arguments are copied to member variables.
      *
      * @param   robotName           friendly robot name
      * @param   serverPort          IP server port listening for client connections
      * @param   restTransport       instance of class accepting REST transport messages
      * @param   webSocketTransport  instance of class accepting WebSocket transport messages
-     * @param   webSocketPath       websocket path
      * @param   host                callback host to which to publish lifecycle/diagnostic events
      *
      * The @p host parameter represents an implementation of the AudioManagerHost interface that allows this
      * class to publish lifecycle and diagnostics events to the owner of this HttpServer instance.
      */
-    public HttpServer(String robotName, int serverPort, RestTransport restTransport, WebSocketTransport webSocketTransport, String webSocketPath, Host host)
+    public HttpServer(String robotName, int serverPort, RestTransport restTransport, WebSocketTransport webSocketTransport, Host host)
     {
         this.robotName = robotName;
         this.serverPort = serverPort;
-        this.webSocketPath = webSocketPath;
         this.restTransport = restTransport;
         this.webSocketTransport = webSocketTransport;
         this.host = host;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Starts the HTTP server if it is not already running.
@@ -152,14 +149,7 @@ public final class HttpServer
         // Start server thread.
         host.onServerStarting();
         final ExecutorService executor = clientExecutor;
-        serverThread = new Thread(new Runnable()
-        {
-            @Override
-            public void run()
-            {
-                runServer(executor);
-            }
-        }, "sanbot-http-bridge");
+        serverThread = new Thread(() -> runServer(executor), "sanbot-http-bridge");
         serverThread.start();
     }
 
@@ -228,9 +218,9 @@ public final class HttpServer
             && (serverThread.isAlive());
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Runs the HTTP server.
@@ -257,7 +247,7 @@ public final class HttpServer
             {
                 serverSocket = socket;
             }
-            host.onServerListening(listenerPort, webSocketPath);
+            host.onServerListening(listenerPort, WebSocketTransport.WS_CONTROL_PATH);
 
             while (running.get())
             {
@@ -267,14 +257,7 @@ public final class HttpServer
                     final Socket clientSocket = socket.accept();
                     try
                     {
-                        executor.execute(new Runnable()
-                        {
-                            @Override
-                            public void run()
-                            {
-                                handleRequest(clientSocket);
-                            }
-                        });
+                        executor.execute(() -> handleRequest(clientSocket));
                     }
                     catch (RejectedExecutionException e)
                     {
@@ -451,7 +434,7 @@ public final class HttpServer
      *
      * @return  HttpRequest instance containing HTTP request data
      *
-     * @throws  IOException thrown if data could not be read from input stream
+     * @throws  IOException     thrown if data could not be read from input stream
      */
     @Nullable
     private HttpRequest readRequest(InputStream inputStream) throws IOException
@@ -639,31 +622,33 @@ public final class HttpServer
     /**
      * Handles a WebSocket upgrade request.
      *
+     * Only upgrades specifying the valid WebSocket path are accepted.
+     *
      * @param   socket          socket on which message is received
-     * @param   inputStream     input stream from which to read request data
-     * @param   outputStream    output stream to which to write response data
+     * @param   input           input stream from which to read request data
+     * @param   output          output stream to which to write response data
      * @param   request         HTTP WebSocket upgrade request
 
      * @throws IOException      thrown if reading from input stream/writing to output stream fails
      */
-    private void handleWebSocketUpgradeRequest(Socket socket, InputStream inputStream, OutputStream outputStream, HttpRequest request) throws IOException
+    private void handleWebSocketUpgradeRequest(Socket socket, InputStream input, OutputStream output, HttpRequest request) throws IOException
     {
         host.appendTrafficLog("IN  " + summarizeRequest(request));
-        if (webSocketPath.equals(request.path) == false)
+        if ((WebSocketTransport.WS_CONTROL_PATH.equals(request.path) == false) && (WebSocketTransport.WS_AUDIO_PATH.equals(request.path) == false))
         {
-            writeJsonError(outputStream, JsonResponse.CODE_NOT_FOUND, "unknown WebSocket endpoint");
+            writeJsonError(output, JsonResponse.CODE_NOT_FOUND, "unknown WebSocket endpoint");
             host.appendTrafficLog("OUT " + request.method + " " + request.path + " 404");
             return;
         }
 
         socket.setSoTimeout(0);
-        webSocketTransport.handleRequest(request, socket, inputStream, outputStream);
+        webSocketTransport.handleUpgradeRequest(request, socket, input, output);
     }
 
     /**
      * Formats the HTTP request for logging purposes.
      *
-     * @param   request         HTTP request to format
+     * @param   request             HTTP request to format
      *
      * @return  string containing formatted HTTP request
      */
@@ -710,21 +695,58 @@ public final class HttpServer
         return false;
     }
 
+    //endregion
+
+    //region *** INTERFACE Host ***
+
     /**
      * Defines HTTP server lifecycle and diagnostic callback contract.
+     *
+     * The BridgeService class provides an implementations of this interface when creating an
+     * instance of the HttpServer class to allow that transport class to perform additional handling
+     * of lifecycle events.
      */
     public interface Host
     {
-        /** Called if the HTTP server is starting. */
+        /**
+         * Called when the HTTP server is starting.
+         *
+         * Implementations of this interface must implement this method to perform additional
+         * handling.
+         */
         void onServerStarting();
 
-        /** Called when HTTP server finished starting and is now listening for events. */
-        void onServerListening(int port, String webSocketPath);
+        /**
+         * Called when the HTTP server finished starting and is now listening for events.
+         *
+         * Implementations of this interface must implement this method to perform additional
+         * handling.
+         *
+         * @param   port    HTTP listener port
+         * @param   path    path used for WebSocket upgrade requests
+         */
+        void onServerListening(int port, String path);
 
-        /** Called when HTTP server fails. */
+        /**
+         * Called when the HTTP server fails.
+         *
+         * Implementations of this interface must implement this method to perform additional
+         * handling.
+         *
+         * @param   throwable       failure exception
+         */
         void onServerFailed(Throwable throwable);
 
-        /** Called to add a message to the traffic log. */
+        /**
+         * Writes a raw message to the traffic log.
+         *
+         * Implementations of this interface must implement this method to write a message to the
+         * traffic log.
+         *
+         * @param   message     message to be written.
+         */
         void appendTrafficLog(String message);
     }
+
+    //endregion
 }

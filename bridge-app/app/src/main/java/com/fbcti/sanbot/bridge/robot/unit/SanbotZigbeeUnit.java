@@ -23,11 +23,13 @@ import com.sanbot.opensdk.function.unit.ZigbeeManager;
  * This class extends the abstract BridgeCameraUnit class to provide access to the Sanbot Zigbee
  * controller.
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.003
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public class SanbotZigbeeUnit extends BridgeUnit
 {
@@ -40,12 +42,10 @@ public class SanbotZigbeeUnit extends BridgeUnit
     /** Flag specifying if this unit is enabled. */
     private final boolean enabled;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotZigbeeUnit instance.
+     * Creates a new SanbotZigbeeUnit instance.
      *
      * @param   config          persistent bridge configuration
      * @param   eventHost       callback host to which to forward bridge unit events
@@ -61,8 +61,12 @@ public class SanbotZigbeeUnit extends BridgeUnit
         enabled = config.getEnableZigbee();
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Zigbee Unit Operations
+     * @name    Zigbee Unit Operations
      * @{
      */
 
@@ -97,10 +101,6 @@ public class SanbotZigbeeUnit extends BridgeUnit
      * @}
      */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
@@ -131,24 +131,30 @@ public class SanbotZigbeeUnit extends BridgeUnit
 
     /**
      * Performs unit shutdown tasks.
+     *
+     * The unit status is set.
      */
     public void shutdown()
     {
         unitStatus = UnitStatus.SHUTDOWN;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS BridgeZigbeeListener ***
 
     /**
      * Implements Zigbee event handlers.
      *
      * This class implements methods that handle events thrown by the Sanbot @c ZigbeeManager API.
-     * Currently each of these methods just publises a bridge event.
+     * Currently each of these methods just publishes a bridge event.
      */
     private final class BridgeZigbeeListener implements ZigbeeManager.ZigbeeListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called when the Zigbee status changes.
          *
@@ -197,4 +203,6 @@ public class SanbotZigbeeUnit extends BridgeUnit
                 MapUtils.createMap("whitelist", JsonUtils.parseObject(s)));
         }
     }
+
+    //endregion
 }

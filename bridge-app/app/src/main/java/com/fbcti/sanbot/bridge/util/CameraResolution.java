@@ -9,13 +9,27 @@ import android.support.annotation.Nullable;
 /**
  * Provides camera resolution names for given image dimensions.
  *
- * @version     1.0.001
- * @date        23 Aug 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public class CameraResolution
 {
+    //region *** CONSTRUCTORS ***
+
+    /**
+     * Private constructor preventing utility class instantiation.
+     */
+    private CameraResolution() {}
+
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
      * Returns the name of the specified camera resolution.
      *
@@ -45,4 +59,6 @@ public class CameraResolution
         if ((resolutionX == 1920) && (resolutionY == 1080)) return "fhd";
         return null;
     }
+
+    //endregion
 }

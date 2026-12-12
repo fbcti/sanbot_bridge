@@ -22,14 +22,15 @@ import java.util.Map;
  * This class implements methods that are shared by derived speech unit classes and declares
  * abstract methods that must be derived by those classes.
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: startSpeaking() now applies configured settings instead of falling back to default
- *   settings (1.1.003)
+ * - code refactor (1.1.001)
+ * - startSpeaking() now applies configured settings instead of falling back to default settings
+ *   (1.1.003)
  */
 public abstract class BridgeTtsUnit extends BridgeUnit
 {
@@ -63,12 +64,10 @@ public abstract class BridgeTtsUnit extends BridgeUnit
     /** Human-readable text-to-speech status. */
     protected volatile String ttsStatus = "not initialized";
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs the base portion of a text-to-speech unit.
+     * Creates the base portion of a text-to-speech unit.
      *
      * The base class constructor is called to copy the callback host to a member variable, and the
      * persistent bridge configuration object are copied to s member variable.
@@ -90,9 +89,12 @@ public abstract class BridgeTtsUnit extends BridgeUnit
         this.config = config;
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Common Text-to-Speech Unit Operations
-     *
+     * @name    Common Text-to-Speech Unit Operations
      * @{
      */
 
@@ -205,10 +207,6 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      * @}
      */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
@@ -234,9 +232,9 @@ public abstract class BridgeTtsUnit extends BridgeUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * PROTECTED METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** PROTECTED METHODS ***
 
     /**
      * Initializes a data map containing supported languages.
@@ -263,7 +261,8 @@ public abstract class BridgeTtsUnit extends BridgeUnit
     /**
      * Checks if the text-to-speech engine is initialized and ready for use.
      *
-     * This abstract method must be implemented by subclasses.
+     * Concrete subclasses must implement this unit to signal if the text-to-speech engine is ready
+     * to start speaking.
      *
      * @return  @c true if text-to-speech engine is initialized, @c false if not
      */
@@ -277,7 +276,7 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      * @param   text            text to speak
      * @param   params          Java @c map instance containing optional text-to-speech parameters
      *
-     * @return      DataResult instance specifying operation result
+     * @return  DataResult instance specifying operation result
      */
     protected abstract DataResult speechStart(String text, Map<String, Object> params);
 
@@ -374,4 +373,6 @@ public abstract class BridgeTtsUnit extends BridgeUnit
 
         return DataResult.success();
     }
+
+    //endregion
 }

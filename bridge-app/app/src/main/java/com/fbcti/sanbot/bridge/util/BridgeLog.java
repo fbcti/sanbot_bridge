@@ -14,29 +14,30 @@ import java.util.List;
 /**
  * Provides a shared Android log tag while preserving the class/source label in the message.
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: minor formatting updates (1.1.003)
+ * - code refactor (1.1.001)
+ * - minor formatting updates (1.0.003)
  */
 public final class BridgeLog
 {
     /** Android log tag used by all bridge log messages. */
     private static final String LOG_TAG = "SanbotBridge";
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
-    /** Private constructor preventing utility class instantiation. */
+    /**
+     * Private constructor preventing utility class instantiation.
+     */
     private BridgeLog() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Writes a @e verbose log message.
@@ -183,9 +184,9 @@ public final class BridgeLog
         BridgeLog.verbose(source, String.format("%s.%s(%s)", api, method, TextUtils.join(",", kvpList)));
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Formats log message.
@@ -202,4 +203,6 @@ public final class BridgeLog
         if ((source == null) || (source.isEmpty())) return message;
         return "[" + source + "] " + message;
     }
+
+    //endregion
 }

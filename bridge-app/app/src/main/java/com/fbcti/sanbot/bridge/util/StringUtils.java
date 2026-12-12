@@ -14,23 +14,24 @@ import java.util.Locale;
 /**
  * Provides null-tolerant string helper functions.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public class StringUtils
 {
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /** Private constructor preventing utility class instantiation. */
     private StringUtils() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Trims leading and trailing white space.
@@ -170,4 +171,6 @@ public class StringUtils
         if (obj == null) return "<unknown>";
         return obj.toString();
     }
+
+    //endregion
 }

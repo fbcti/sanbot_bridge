@@ -12,16 +12,20 @@ import com.fbcti.sanbot.bridge.util.StringUtils;
  * Represents an event raised by a bridge unit.
  *
  * Bridge units create instances of this class and pass them to the BridgeService class through the
- * unit event listener. The service decides whether the event is logged and published.
+ * unit event listener. The service decides whether the event is logged and published. The event
+ * object is immutable - all members are declared @c final.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class BridgeEvent
 {
-    /** Robot module that raised the event. */
+    /** Name of module that raised the event. */
     private final String module;
 
     /** Event name. */
@@ -30,17 +34,15 @@ public final class BridgeEvent
     /** Optional event data. */
     private final Object data;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs an event with additional data.
+     * Creates a new BridgeEvent instance containing additional data.
      *
      * The constructor is declared @c private, instances of this class must be created using the
      * static factory methods.
      *
-     * @param   module          robot module that raised the event
+     * @param   module          name of module that raised the event
      * @param   event           event name
      * @param   data            optional event data
      *
@@ -53,21 +55,25 @@ public final class BridgeEvent
         this.data = data;
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
      * @name    Public Static Factory Methods
      * @{ 
      */ 
 
     /**
-     * Creates a BridgeEvent object containing additional data.
+     * Creates a BridgeEvent instance containing additional data.
      *
-     * @param   module          robot module that raised the event
+     * @param   module          name of module that raised the event
      * @param   event           event name
      * @param   data            optional event data
      *
      * Both @p module and @p event are mandatory, @c data may be @c null.
      * 
-     * @return  instance of BridgeEvent class
+     * @return  BridgeEvent class instance
      */
     @NonNull
     public static BridgeEvent create(String module, String event, Object data)
@@ -76,12 +82,12 @@ public final class BridgeEvent
     }
 
     /**
-     * Creates a BridgeEvent object containing additional data.
+     * Creates a BridgeEvent instance containing additional data.
      *
-     * @param   module          robot module that raised the event
+     * @param   module          name of module that raised the event
      * @param   event           event name
      *
-     * @return  instance of BridgeEvent class
+     * @return  BridgeEvent instance
      */
     @NonNull
     public static BridgeEvent create(String module, String event)
@@ -90,10 +96,6 @@ public final class BridgeEvent
     }
 
     /** @{ */
-
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
 
     /**
      * Returns the robot module that raised the event.
@@ -125,9 +127,9 @@ public final class BridgeEvent
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Returns trimmed parameter value or throw exception if value is @c null or empty.
@@ -135,7 +137,7 @@ public final class BridgeEvent
      * @param   name            parameter name used in the exception message
      * @param   value           value to check
      *
-     * @return  trimmed value
+     * @return  trimmed parameter value
      *
      * @throws  IllegalArgumentException thrown if @p value is @c null
      */
@@ -152,4 +154,6 @@ public final class BridgeEvent
 
         return value;
     }
+
+    //endregion
 }

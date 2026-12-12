@@ -18,23 +18,24 @@ import java.util.Map;
  *
  * All data maps must have a string as item key, the value can be any Java object.
  *
- * @version     1.0.001
- * @date        16 Aug 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
-public class MapUtils
+ public class MapUtils
 {
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /** Private constructor preventing utility class instantiation. */
     private MapUtils() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Returns data map containing specified data items.
@@ -280,4 +281,6 @@ public class MapUtils
         }
         return value;
     }
+
+    //endregion
 }

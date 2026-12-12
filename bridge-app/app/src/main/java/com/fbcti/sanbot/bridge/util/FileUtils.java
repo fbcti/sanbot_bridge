@@ -34,29 +34,28 @@ import java.util.Set;
  * @date        24 Sep 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class FileUtils
 {
-    /**
-     * Data directory name. This is a subdirectory of the external storage directory.
-     */
+    /** Data directory name, a subdirectory of the external storage directory. */
     public static final String BRIDGE_DATA_DIRECTORY = "SanbotBridge";
 
     /** Buffer size used when reading file contents. */
     private static final int FILE_BUFFER_SIZE = 8192;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Prevents construction of FileUtils instances.
+     * Private constructor preventing utility class instantiation.
      */
     private FileUtils() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Ensures that the specified directory exists.
@@ -292,9 +291,9 @@ public final class FileUtils
     /**
      * Checks whether a filesystem has enough available space for an estimated file size.
      *
-     * @param   filesystemPath      path located on the filesystem to inspect
-     * @param   estimatedBytes      estimated file size in bytes
-     * @param   requiredPercent     required percentage of the estimate, for example 150
+     * @param   filesystemPath  path located on the filesystem to inspect
+     * @param   estimatedBytes  estimated file size in bytes
+     * @param   requiredPercent required percentage of the estimate, for example 150
      *
      * @return  boolean specifying if space of sufficient, @c null if check failed
      */
@@ -384,4 +383,6 @@ public final class FileUtils
     {
         writeFile(file, text.getBytes(StandardCharsets.UTF_8));
     }
+
+    //endregion
 }

@@ -38,7 +38,7 @@ import java.util.Map;
  *
  * <b>Frame capture parameters</b>
  * @anchor ORBBEC_CAPTURE_PARAMS
- * The following frame capture paramaters are supported by all sensor types:
+ * The following frame capture parameters are supported by all sensor types:
  * - @c sensor: String value that specifies sensor type to use. One of <tt>[color, depth, ir]</tt>;
  *   default is specified by @c DEFAULT_SENSOR_TYPE member variable defined in the
  *   OrbbecCameraManager class.
@@ -51,7 +51,7 @@ import java.util.Map;
  * - @c exposure: Integer value that specifies exposure correction; default is 0 (no correction).
  * - @c auto-exposure: Boolean value that specifies if exposure is automatically adjusted; default
  *   is @c true. Ignored if @c exposure parameter is specified.
- * - @c auto-whitebalance: Boolean value that specifies if white balance is automatically adjeused;
+ * - @c auto-whitebalance: Boolean value that specifies if white balance is automatically adjusted;
  *   default is @c true.
  *
  * The following parameters are supported by the depth sensor:
@@ -98,16 +98,16 @@ import java.util.Map;
  * - @c fps: Integer that specifies frame capture rate. This is not the capture rate of the
  *   camera, but the rate at which frames are retrieved from the frame buffer. Allowed range is
  *   from 1 to the value defined by @c MAX_STREAM_FPS base class member variable; default is
- *   defined by the base class @c DEFAULT_STREAM_FPS memver variable.
+ *   defined by the base class @c DEFAULT_STREAM_FPS member variable.
  * - @c quality: Integer that specified @e MJPEG encoding quality. Allowed range is specified by
- *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base cass member variables; default is
+ *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base class member variables; default is
  *   @c defined by DEFAULT_MJPEG_QUALITY.
  *
  * The following parameters are supported for snapshot and still image capture:
  * - @c format: Image encoding format. One of ["JPEG", "PNG", "WEBP"], default is specified by
  *   @c DEFAULT_IMAGE_FORMAT defined in the OrbbecCameraManager class
  * - @c quality: Integer that specified @e MJPEG encoding quality. Allowed range is specified by
- *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base cass member variables; default is
+ *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base class member variables; default is
  *   @c defined by DEFAULT_MJPEG_QUALITY.
  * - @c flip: If @c true, flip (vertically mirror) image. Default is @c false.
  * = @c width: If set, the image is resized to the new width. If no @c height is specified the
@@ -115,22 +115,23 @@ import java.util.Map;
  * = @c height: If set, the image is resized to the new height. If no @c width is specified the
  *   image is resized keeping the original aspect ratio.
  *
- * @version     1.0.001
- * @date        4 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class OrbbecCameraUnit extends BridgeCameraUnit
 {
     /** Source label used for log messages. */
 //    private static final String TAG = "OrbbecCameraUnit";
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new OrbbecCameraUnit instance.
+     * Creates a new OrbbecCameraUnit instance.
      *
      * The base class constructor is called to set the Android application context, copy the
      * persistent bridge configuration and callback host to member variables, and set the camera
@@ -149,9 +150,9 @@ public final class OrbbecCameraUnit extends BridgeCameraUnit
         super(context, config, eventHost, OrbbecCameraManager.CAMERA_NAME);
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Performs unit initialization tasks.
@@ -195,12 +196,14 @@ public final class OrbbecCameraUnit extends BridgeCameraUnit
      *
      * @return  Java Map instance containing status data
      */
-    @NonNull
     @Override
+    @NonNull
     public synchronized Map<String, Object> buildStatusData()
     {
         Map<String, Object> data = super.buildStatusData();
         data.put("cameraManager", (cameraManager != null) ? cameraManager.buildStatusData() : "<not available>");
         return data;
     }
+
+    //endregion
 }

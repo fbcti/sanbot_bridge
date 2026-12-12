@@ -41,13 +41,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * text requested by a previous command. If a @c flush request parameter with value @c true is added
  * to the request the command is executed immediately, interrupting the current text.
  *
- * @version     1.0.004
- * @date        9 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: @c flush parameter added to @c speak request to cancel current and queued text-to-speech
+ * - code refactor (1.1.001)
+ * - @c flush parameter added to @c speak request to cancel current and queued text-to-speech
  *   operations (1.0.004)
  */
 public final class AndroidTtsUnit extends BridgeTtsUnit
@@ -79,12 +80,10 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
     /** Last Android text-to-speech initialization status. */
     private volatile int ttsInitStatus = TextToSpeech.ERROR;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new AndroidTtsUnit instance.
+     * Creates a new AndroidTtsUnit instance.
      *
      * The base class constructor is called to copy the persistent configuration and callback host
      * to member variables. The Android application context is validated and copied to a member
@@ -108,9 +107,9 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
         this.context = (applicationContext != null) ? applicationContext : context;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Performs unit initialization tasks.
@@ -150,9 +149,9 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
         BridgeLog.info(TAG, "Unit status is " + unitStatus.toString());
     }
 
-    /***********************************************************************************************
-     * PROTECTED METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Initializes a data map containing supported languages.
@@ -358,8 +357,8 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
      *
      * @return  Java @c Map instance containing text-to-speech feature data
      */
-    @NonNull
     @Override
+    @NonNull
     protected Map<String, Object> buildFeatureData()
     {
         // Create data map.
@@ -399,9 +398,9 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Initializes the speech engine if not already initialized.
@@ -620,7 +619,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
      *
      * @param   speed           platform-agnostic speech speed
      *
-     * @return  instance of DataResult class specifying operation result
+     * @return  DataResult instance specifying operation result
      *
      * The @c errorCode property in the operation result is -1 if the settings could not be applied,
      * additional data is available in the @c description and @c result properties.
@@ -640,7 +639,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
      *
      * @param   pitch           platform-agnostic pitch
      *
-     * @return  instance of DataResult class specifying operation result
+     * @return  DataResult instance specifying operation result
      *
      * The @c errorCode property in the operation result is -1 if the settings could not be applied,
      * additional data is available in the @c description and @c result properties.
@@ -720,12 +719,12 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
     /**
      * Adds Android Lollipop voice metadata to speech engine feature data.
      *
-     * @param   temporaryTts    initialized temporary text-to-speech engine
+     * @param   tempTts         initialized temporary text-to-speech engine
      * @param   data            engine data map to update
      */
-    private void addVoiceFeatureData(@NonNull TextToSpeech temporaryTts, Map<String, Object> data)
+    private void addVoiceFeatureData(@NonNull TextToSpeech tempTts, Map<String, Object> data)
     {
-        Set<Voice> voices = temporaryTts.getVoices();
+        Set<Voice> voices = tempTts.getVoices();
         Map<String, Object> voiceData = MapUtils.createMap();
         if (voices != null)
         {
@@ -733,7 +732,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
             data.put("voices", voiceData);
         }
 
-        Voice defaultVoice = temporaryTts.getDefaultVoice();
+        Voice defaultVoice = tempTts.getDefaultVoice();
         if (defaultVoice != null) data.put("defaultVoice", buildVoiceData(defaultVoice));
     }
 
@@ -761,7 +760,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
      * @param   action          action to check
      * @param   packageName     package to check
      *
-     * @return  true if service provides action
+     * @return  @c true if service provides action
      */
     private boolean isTtsServiceAvailable(String action, String packageName)
     {
@@ -827,4 +826,6 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
         if (parts.length == 2) return new Locale(parts[0], parts[1].toUpperCase(Locale.US));
         return new Locale(parts[0], parts[1].toUpperCase(Locale.US), parts[2]);
     }
+
+    //endregion
 }

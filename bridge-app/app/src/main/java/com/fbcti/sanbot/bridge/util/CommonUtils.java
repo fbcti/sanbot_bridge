@@ -10,9 +10,28 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Helper class that implements a number of common static methods.
+ *
+ * @version     1.1.001
+ * @date        10 Dec 2026
+ * @author      Ferry Blaazer
+ * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public class CommonUtils
 {
+    //region *** CONSTRUCTORS ***
+
+    /**
+     * Private constructor preventing utility class instantiation.
+     */
+    private CommonUtils() {}
+
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
      * Copies the specified string to the byte array.
      *
@@ -53,4 +72,6 @@ public class CommonUtils
         bytes[pos  ] = (byte)(value & 0xFF);
         bytes[pos+1] = (byte)((value >> 8) & 0xFF);
     }
+
+    //endregion
 }

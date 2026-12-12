@@ -46,13 +46,14 @@ import java.util.Set;
  * Both actions use an explicit component containing the configured Android package and service.
  * Repeated @c ACTION_MODULE_START requests must be handled by the client.
  *
- * @version     1.0.007
- * @date        16 Nov 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.007
  * @changelog
- * - NEW: implemented managed external module initialization and lifecycle control (1.0.007)
+ * - code refactor (1.1.001)
+ * - implemented managed external module initialization and lifecycle control (1.0.007)
  */
 public class ExternalModulesUnit extends BridgeUnit
 {
@@ -83,34 +84,32 @@ public class ExternalModulesUnit extends BridgeUnit
     /** Android application context used to access private storage and control services. */
     private final Context context;
 
-    /** Callback host providing bridge owned module settings and observed connection status. */
-    private final BridgeHost bridgeHost;
+    /** Callback host providing module settings and module connection status. */
+    private final Host host;
 
     /** List of configured external modules. */
     private final List<Module> modules = new ArrayList<>();
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new ExternalModulesUnit instance.
+     * Creates a new ExternalModulesUnit instance.
      *
      * The base class constructor is called to copy the event callback host to a member variables.
      * The Android application context is validated and copied to a member variable, the status
      * callback host is copied to a member variable.
      *
-     * @param   context     Android context used to access storage and start services
-     * @param   eventHost   callback host to which to forward bridge unit events
-     * @param   bridgeHost  callback host providing Bridge settings and module connection status
+     * @param   context         Android context used to access storage and start services
+     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   host            callback host providing module settings and module connection status
      *
      * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
      * allows this class to forward bridge unit events to be published by the BridgeService
-     * instance. The @p bridgeHost parameter represents an implementation of the BridgeHost
+     * instance. The @p host parameter represents an implementation of the Host
      * interface that allows this class to retrieve Bridge-owned connection settings and the
      * connection status of an external module from the BridgeService instance.
      */
-    public ExternalModulesUnit(Context context, BridgeEventHost eventHost, BridgeHost bridgeHost)
+    public ExternalModulesUnit(Context context, BridgeEventHost eventHost, Host host)
     {
         super(eventHost);
 
@@ -119,19 +118,19 @@ public class ExternalModulesUnit extends BridgeUnit
         Context applicationContext = context.getApplicationContext();
         this.context = (applicationContext != null) ? applicationContext : context;
 
-        if (bridgeHost == null) throw new IllegalArgumentException("bridgeHost may not be null");
-        this.bridgeHost = bridgeHost;
+        if (host == null) throw new IllegalArgumentException("host may not be null");
+        this.host = host;
     }
 
     /**
-     * @name Module Management Unit Operations
+     * @name    External Module Unit Operations
      * @{
      */
 
     /**
      * Starts the specified external module.
      *
-     * @param   id         id of external module to start
+     * @param   id              id of external module to start
      *
      * @return  DataResult instance specifying operation result
      */
@@ -147,7 +146,7 @@ public class ExternalModulesUnit extends BridgeUnit
     /**
      * Stops the specified external module.
      *
-     * @param   id        id of external module to stop
+     * @param   id              id of external module to stop
      *
      * @return  DataResult instance specifying operation result
      */
@@ -171,10 +170,6 @@ public class ExternalModulesUnit extends BridgeUnit
     }
 
     /** @} */
-
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
 
     /**
      * Performs unit initialization tasks.
@@ -222,8 +217,8 @@ public class ExternalModulesUnit extends BridgeUnit
      *
      * @return  Java Map instance containing external module status data
      */
-    @NonNull
     @Override
+    @NonNull
     public synchronized Map<String, Object> buildStatusData()
     {
         Map<String, Object> data = super.buildStatusData();
@@ -241,9 +236,9 @@ public class ExternalModulesUnit extends BridgeUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Reads and validates external module definitions from file.
@@ -299,9 +294,9 @@ public class ExternalModulesUnit extends BridgeUnit
     /**
      * Returns the module with the specified id.
      *
-     * @param   id          id of module to return
+     * @param   id              id of module to return
      *
-     * The module id is the unique identifier sepcified in the module configuration and is not
+     * The module id is the unique identifier specified in the module configuration and is not
      * required to be the same as the module name advertised by the module itself.
      *
      * @return  matching Module instance, or @c null if no module matches name
@@ -320,7 +315,7 @@ public class ExternalModulesUnit extends BridgeUnit
     /**
      * Delivers an explicit @e START intent.
      *
-     * @param   module      module to start or reconcile
+     * @param   module          module to start or reconcile
      *
      * @return  @c true on success, @ c false on failure
      */
@@ -364,7 +359,7 @@ public class ExternalModulesUnit extends BridgeUnit
     /**
      * Delivers an explicit @e STOP intent.
      *
-     * @param   module      module to start or reconcile
+     * @param   module          module to start or reconcile
      *
      * @return  @c true on success, @ c false on failure
      */
@@ -396,8 +391,8 @@ public class ExternalModulesUnit extends BridgeUnit
     /**
      * Creates an explicit action intent for the specified module service.
      *
-     * @param   module      module for which to create intent
-     * @param   action      action to be included in intent
+     * @param   module          module for which to create intent
+     * @param   action          action to be included in intent
      */
     @NonNull
     private Intent createIntent(@NonNull Module module, String action)
@@ -412,9 +407,9 @@ public class ExternalModulesUnit extends BridgeUnit
      *
      * Module-specific options are copied from the registry. Bridge-owned connection settings are
      * then added, replacing values with the same names so a module definition cannot override the
-     * local Bridge URI or API key.
+     * local Bridge connection settings.
      *
-     * @param   module      module for which to build startup configuration
+     * @param   module          module for which to build startup configuration
      *
      * @return  complete external module startup configuration
      */
@@ -423,27 +418,27 @@ public class ExternalModulesUnit extends BridgeUnit
     {
         JsonObject config = module.options.deepCopy();
         config.addProperty("module", module.name);
-        config.addProperty("bridge", bridgeHost.getBridgeUri());
-        config.addProperty("apiKey", bridgeHost.getApiKey());
+        config.addProperty("bridge", host.getAddress());
+        config.addProperty("apiKey", host.getApiKey());
         return config;
     }
 
     /**
      * Checks if specified module is currently connected to bridge application.
      *
-     * @param   module      module for which to create intent
+     * @param   module          module for which to create intent
      *
      * @return  @c true if connected, @c false if not connected
      */
     private boolean isConnected(@NonNull Module module)
     {
-        return bridgeHost.isConnected(module.name);
+        return host.isConnected(module.name);
     }
 
     /**
      * Writes a log message and return @c false.
      *
-     * @param   message     message to write
+     * @param   message         message to write
      *
      * @return  always @c false
      */
@@ -453,9 +448,9 @@ public class ExternalModulesUnit extends BridgeUnit
         return false;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS Module ***
 
     /**
      * Represents an external module
@@ -483,8 +478,15 @@ public class ExternalModulesUnit extends BridgeUnit
         /** Module status. */
         String status = "stopped";
 
+        /** JSON object containing configuration details. */
         JsonObject lastConfiguration;
+
+        /** Configuration revision number. */
         long configurationRevision;
+
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
 
         /**
          * Creates a new Module instance.
@@ -508,10 +510,14 @@ public class ExternalModulesUnit extends BridgeUnit
             this.autoStart = autoStart;
         }
 
+        /*******************************************************************************************
+         * PACKAGE-PRIVATE METHODS
+         ******************************************************************************************/
+
         /**
          * Creates Module instance from JSON module definition.
          *
-         * @param   json        JSON module definition
+         * @param   json            JSON module definition
          *
          * @return  parsed Module instance, or @c null if JSON module definition is invalid
          */
@@ -542,18 +548,40 @@ public class ExternalModulesUnit extends BridgeUnit
         }
     }
 
-    /**
-     * Defines the callback contract for bridge-owned settings and module connection status.
-     */
-    public interface BridgeHost
-    {
-        /** Returns the local Bridge WebSocket URI for external modules. */
-        String getBridgeUri();
+    //endregion
 
-        /** Returns the Bridge API key for external modules. */
+    //region *** INTERFACE Host ***
+
+    /**
+     * Defines callback contract for bridge-owned settings and module connection status.
+     */
+    public interface Host
+    {
+        /*******************************************************************************************
+         * PACKAGE-PRIVATE METHODS
+         ******************************************************************************************/
+
+        /**
+         * Returns the local bridge host and port for external modules.
+         *
+         * @return  string specifying bridge host and port
+         */
+        String getAddress();
+
+        /**
+         * Returns the API authorization key for external modules.
+         *
+         * @return  string specifying API authorization key
+         */
         String getApiKey();
 
-        /** Returns the external module connection status. */
+        /**
+         * Returns the external module connection status.
+         *
+         * @return  @c true if external module is connected, @c false if not connected
+         */
         boolean isConnected(String module);
+
+        //endregion
     }
 }

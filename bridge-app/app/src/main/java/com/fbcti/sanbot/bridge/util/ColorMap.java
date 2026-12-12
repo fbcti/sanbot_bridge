@@ -12,10 +12,13 @@ import android.support.annotation.NonNull;
  * - inferno: black/dark purple -  red -  orange - yellow,
  * - default: black - dark yellow - light yellow
  *
- * @version     1.0.001
- * @date        21 Aug 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public class ColorMap
 {
@@ -34,10 +37,17 @@ public class ColorMap
     /** Temperature palette id. */
     public static final int PALETTE_TEMPERATURE = 5;
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-    @NonNull
+    //region *** CONSTRUCTORS ***
+
+    /**
+     * Private constructor preventing utility class instantiation.
+     */
+    private ColorMap() {}
+
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
      * Returns the color palette id matching the specified palette name.
      *
@@ -69,7 +79,7 @@ public class ColorMap
      *
      * If the palette with the specified id does not exist the default palette is returned.
      *
-     * @param   paletteId     name of palette to return
+     * @param   paletteId       name of palette to return
      *
      * @return  array of Color instances
      */
@@ -92,14 +102,14 @@ public class ColorMap
         }
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Returns the default palette.
      *
-     * @return  defaut palette as array of Color instances
+     * @return  default palette as array of Color instances
      */
     @NonNull
     private Color[] getDefaultPalette()
@@ -109,12 +119,12 @@ public class ColorMap
         return colors;
     }
 
-    @NonNull
     /**
      * Returns the rainbow palette.
      *
-     * @return  defaut palette as array of Color instances
+     * @return  default palette as array of Color instances
      */
+    @NonNull
     private Color[] getRainbowPalette()
     {
         Color[] colors = new Color[256];
@@ -144,12 +154,12 @@ public class ColorMap
         return colors;
     }
 
-    @NonNull
     /**
      * Returns the Turbo palette.
      *
      * @return  Turbo palette as array of Color instances
      */
+    @NonNull
     private Color[] getTurboPalette()
     {
         return toPalette(new int[][] {
@@ -466,12 +476,12 @@ public class ColorMap
         return c;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASSES Color ***
 
     /**
-     * Class storing a three-byte RGB color.
+     * Class storing a immutable three-byte RGB color.
      */
     public static class Color
     {
@@ -484,15 +494,19 @@ public class ColorMap
         /** Blue value. */
         public final byte B;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new Color instance.
+         * Creates a new Color instance.
          *
          * The red, green, and blue integer values are converted to a bytes and copied to member
          * variables.
          *
-         * @param   r           red value
-         * @param   g           green value
-         * @param   b           blue value
+         * @param   r               red value
+         * @param   g               green value
+         * @param   b               blue value
          */
         Color(int r, int g, int b)
         {
@@ -501,4 +515,6 @@ public class ColorMap
             B = (byte)(b & 0xFF);
         }
     }
+
+    //endregion
 }

@@ -29,10 +29,13 @@ import java.util.concurrent.TimeUnit;
  * emotions to be held by setting a scheduled task that reloads the emotion before it falls back to
  * the default.
  *
- * @version     1.0.001
- * @date        4 Aug 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class SanbotFaceUnit extends BridgeUnit
 {
@@ -60,12 +63,10 @@ public final class SanbotFaceUnit extends BridgeUnit
     /** Refresh interval for the currently held emotion. */
     private int heldEmotionRefreshSeconds;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotFaceUnit instance.
+     * Creates a new SanbotFaceUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variable.
      *
@@ -81,10 +82,13 @@ public final class SanbotFaceUnit extends BridgeUnit
         super(eventHost);
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Emotion Unit Operations
-     *
-     * @{ 
+     * @name    Emotion Unit Operations
+     * @{
      */ 
 
     /**
@@ -138,10 +142,6 @@ public final class SanbotFaceUnit extends BridgeUnit
 
     /** @} */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
@@ -181,9 +181,9 @@ public final class SanbotFaceUnit extends BridgeUnit
         BridgeLog.info(TAG, "Unit status is " + unitStatus.toString());
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Shows the specified non-persistent emotion.
@@ -193,7 +193,7 @@ public final class SanbotFaceUnit extends BridgeUnit
      *
      * @param   emotionType     emotion to set
      *
-     * @return  instance of DataResult class
+     * @return  DataResult instance specifying operation result
      */
     private synchronized DataResult showEmotion(EmotionsType emotionType)
     {
@@ -210,13 +210,13 @@ public final class SanbotFaceUnit extends BridgeUnit
      * A scheduled task is started that refreshes the current emotion to prevent fall back to the
      * default emotion. If the specified duration is larger than zero, a second scheduled task is
      * set to cancel the refresh task after that duration. If the duration is zero, the cancel task
-     * is not scheduled,  so the current emotion is held indefinitely.
+     * is not scheduled, so the current emotion is held indefinitely.
      *
      * @param   emotionType     emotion to be set
      * @param   duration        time to hold emotion in seconds, or 0 to hold emotion indefinitely
      * @param   refresh         refresh time in seconds
      *
-     * @return  instance of DataResult class
+     * @return  DataResult instance specifying operation result
      */
     @NonNull
     private synchronized DataResult holdEmotion(EmotionsType emotionType, int duration, int refresh)
@@ -229,31 +229,19 @@ public final class SanbotFaceUnit extends BridgeUnit
 
         // Set scheduled task to refresh emotion.
         if (emotionExecutor == null) emotionExecutor = Executors.newSingleThreadScheduledExecutor();
-        heldEmotionTask = emotionExecutor.scheduleWithFixedDelay(new Runnable()
-        {
-            @Override
-            public void run()
-            {
-                EmotionsType emotion = heldEmotionType;
-                if (emotion == null) return;
+        heldEmotionTask = emotionExecutor.scheduleWithFixedDelay(() -> {
+            EmotionsType emotion = heldEmotionType;
+            if (emotion == null) return;
 
-                DataResult refreshResult = showEmotion(emotion);
-                if (refreshResult.isFailure())
-                    BridgeLog.warning(TAG, "Held emotion refresh failed: " + refreshResult.getDescription());
-            }
+            DataResult refreshResult = showEmotion(emotion);
+            if (refreshResult.isFailure())
+                BridgeLog.warning(TAG, "Held emotion refresh failed: " + refreshResult.getDescription());
         }, refresh, refresh, TimeUnit.SECONDS);
 
         // If emotion must not be held indefinitely set task to stop scheduled task.
         if (duration > 0)
         {
-            heldEmotionStopTask = emotionExecutor.schedule(new Runnable()
-            {
-                @Override
-                public void run()
-                {
-                    cancelEmotion(true);
-                }
-            }, duration, TimeUnit.SECONDS);
+            heldEmotionStopTask = emotionExecutor.schedule(() -> cancelEmotion(true), duration, TimeUnit.SECONDS);
         }
 
         String time = (duration > 0) ? " for" + duration + " seconds" : "until canceled";
@@ -264,7 +252,7 @@ public final class SanbotFaceUnit extends BridgeUnit
     /**
      * Cancels the scheduled task that refreshes the current emotion.
      *
-     * @param restoreDefault if @c true, restore to default emotion
+     * @param   restoreDefault  if @c true, restore to default emotion
      */
     private synchronized void cancelEmotion(boolean restoreDefault)
     {
@@ -332,4 +320,6 @@ public final class SanbotFaceUnit extends BridgeUnit
         else data.put("heldEmotion", false);
         return data;
     }
+
+    //endregion
 }

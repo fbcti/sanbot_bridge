@@ -4,6 +4,8 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
+import android.media.AudioManager;
+
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -12,22 +14,24 @@ import java.util.Set;
 /**
  * Defines shared bridge service transport protocol constants.
  *
- * @version     1.0.007
- * @date        16 Nov 2026
+ * @version     1.1.00
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: @e external module added (1.1.007)
- * - NEW: added function to check if a module is an internal module (1.1.006)
- * - NEW: added definitions for client identity and authorization level (1.1.006)
- * - NEW: added event signaling motion has stopped (1.1.003)
- * - CHANGE: multiple event names updated (1.1.003)
+ * - @e MUTE action addd for @e AUDIO module to mute/unmute audio (1.1.001)
+ * - code refactor (1.1.001)
+ * - @e external module added (1.0.007)
+ * - added function to check if a module is an internal module (1.0.006)
+ * - added definitions for client identity and authorization level (1.0.006)
+ * - added event signaling motion has stopped (1.0.003)
+ * - multiple event names updated (1.0.003)
  */
 public final class BridgeProtocol
 {
-    /**
-     * @name Bridge Protocol Message Types
+     /**
+     * @name    Bridge Protocol Message Types
      *
      * The following messages are sent by clients to the bridge service
      * - @e info: request to robot to return information or status data (synchronous)
@@ -50,9 +54,9 @@ public final class BridgeProtocol
 
     /** @} */
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // FIELD TYPES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * FIELD TYPES
+     **********************************************************************************************/
     public static final String FIELD_ID = "id";
     public static final String FIELD_TIMESTAMP = "timestamp";
     public static final String FIELD_TYPE = "type";
@@ -68,14 +72,14 @@ public final class BridgeProtocol
     public static final String FIELD_PROVIDES = "provides";
     public static final String FIELD_USES = "uses";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // RESPONSE TYPES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * RESPONSE TYPES
+     **********************************************************************************************/
     public static final String RESPONSE_ERROR = "error";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // EVENT MESSAGES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * EVENT MESSAGES
+     **********************************************************************************************/
     public static final String EVENT_MOVE = "move";
     public static final String EVENT_STOP = "stop";
     public static final String EVENT_PRESSED = "pressed";
@@ -87,9 +91,9 @@ public final class BridgeProtocol
     public static final String EVENT_FACE = "face";
     public static final String EVENT_ZIGBEE = "zigbee";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // DEFINITIONS FOR ROBOT MODULES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * DEFINITIONS FOR ROBOT MODULES
+     **********************************************************************************************/
     public static final String MODULE_ROBOT = "robot";
     public static final String MODULE_BRIDGE = "bridge";
     public static final String MODULE_BATTERY = "battery";
@@ -105,9 +109,9 @@ public final class BridgeProtocol
     public static final String MODULE_SCREEN = "screen";
     public static final String MODULE_EXTERNAL = "external";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // DEFINITIONS FOR ROBOT ACTIONS
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * DEFINITIONS FOR ROBOT ACTIONS
+     **********************************************************************************************/
     public static final String ACTION_AUTHORIZE = "authorize";
     public static final String ACTION_START = "start";
     public static final String ACTION_STOP = "stop";
@@ -131,6 +135,7 @@ public final class BridgeProtocol
     public static final String ACTION_LED = "led";
     public static final String ACTION_FACE = "face";
     public static final String ACTION_VOLUME = "volume";
+    public static final String ACTION_MUTE = "mute";
     public static final String ACTION_PLAY = "play";
     public static final String ACTION_RECORD = "record";
     public static final String ACTION_SNAPSHOT = "snapshot";
@@ -145,9 +150,9 @@ public final class BridgeProtocol
     public static final String ACTION_MODULES = "modules";
     public static final String ACTION_TEST = "test";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // DEFINITIONS FOR ROBOT MOTION
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * DEFINITIONS FOR ROBOT MOTION
+     **********************************************************************************************/
     public static final String SIDE_LEFT = "left";
     public static final String SIDE_RIGHT = "right";
     public static final String SIDE_BOTH = "both";
@@ -180,9 +185,9 @@ public final class BridgeProtocol
     public static final String MODE_AUTO = "auto";
     public static final String MODE_MANUAL = "manual";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // ROBOT LEDS
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * ROBOT LEDS
+     **********************************************************************************************/
     public static final String LED_ALL = "all";
     public static final String LED_LEFT_HEAD = "left_head";
     public static final String LED_RIGHT_HEAD = "right_head";
@@ -190,9 +195,9 @@ public final class BridgeProtocol
     public static final String LED_RIGHT_ARM = "right_arm";
     public static final String LED_BASE = "base";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // LED COLORS
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * LED COLORS
+     **********************************************************************************************/
     public static final String LED_OFF = "off";
     public static final String LED_WHITE = "white";
     public static final String LED_RED = "red";
@@ -202,17 +207,17 @@ public final class BridgeProtocol
     public static final String LED_BLUE = "blue";
     public static final String LED_YELLOW = "yellow";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // BATTERY STATUSES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * BATTERY STATUSES
+     **********************************************************************************************/
     public static final String BATTERY_STATUS_NORMAL = "normal";
     public static final String BATTERY_STATUS_PILE = "charge_pile";
     public static final String BATTERY_STATUS_LINE = "charge_line";
     public static final String BATTERY_STATUS_UNKNOWN = "unknown";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // SENSOR TYPES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    /* *********************************************************************************************
+     * SENSOR TYPES
+     **********************************************************************************************/
     public static final String SENSOR_ALL = "all";
     public static final String SENSOR_TOUCH = "touch";
     public static final String SENSOR_ORIENTATION = "orientation";
@@ -221,24 +226,32 @@ public final class BridgeProtocol
     public static final String SENSOR_ACTIVEIR = "infrared";
     public static final String SENSOR_VOICELOCATE = "voicelocate";
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // MEDIA STREAM TYPES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    public static final String STREAM_MUSIC = "music";
-    public static final String STREAM_TTS = "tts";
-    public static final String STREAM_SYSTEM = "system";
-    public static final String STREAM_ALARM = "alarm";
-    public static final String STREAM_VOICE_CALL = "voice_call";
-    public static final String STREAM_RING = "ring";
-    public static final String STREAM_NOTIFICATION = "notification";
+    /* *********************************************************************************************
+     * MEDIA CHANNEL NAMES AND TYPES
+     **********************************************************************************************/
 
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // AUDIO SOURCE TYPES
-    ////////////////////////////////////////////////////////////////////////////////////////////////
+    public static final String AUDIO_NAME_SYSTEM = "system";
+    public static final String AUDIO_NAME_ALARM = "alarm";
+    public static final String AUDIO_NAME_NOTIFICATION = "notification";
+    public static final String AUDIO_NAME_MUSIC = "music";
+    public static final String AUDIO_NAME_TTS = "tts";
+    public static final String AUDIO_NAME_MIC = "mic";
+    public static final String AUDIO_NAME_SPEAKER = "speaker";
+    public static final int AUDIO_ID_SYSTEM = AudioManager.STREAM_SYSTEM;
+    public static final int AUDIO_ID_ALARM = AudioManager.STREAM_ALARM;
+    public static final int AUDIO_ID_NOTIFICATION = AudioManager.STREAM_NOTIFICATION;
+    public static final int AUDIO_ID_MUSIC = AudioManager.STREAM_MUSIC;
+    public static final int AUDIO_ID_TTS = 9;
+    public static final int AUDIO_ID_MIC = 11;
+    public static final int AUDIO_ID_SPEAKER = 12;
+
+    /* *********************************************************************************************
+     * AUDIO SOURCE TYPES
+     **********************************************************************************************/
     public static final int SOURCE_URL = 1;
     public static final int SOURCE_FILE = 2;
 
-    /***********************************************************************************************
+    /* *********************************************************************************************
      * TOUCH SENSORS
      **********************************************************************************************/
 
@@ -267,18 +280,14 @@ public final class BridgeProtocol
             MODULE_EXTERNAL
         )));
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /** Private constructor preventing utility class instantiation. */
-    private BridgeProtocol()
-    {
-    }
+    private BridgeProtocol() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Checks whether a module is implemented by bridge service itself.
@@ -291,4 +300,6 @@ public final class BridgeProtocol
     {
         return ((module != null) && (INTERNAL_MODULES.contains(module)));
     }
+
+    //endregion
 }

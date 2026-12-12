@@ -5,26 +5,33 @@
 package com.fbcti.sanbot.bridge.robot.camera.interfaces;
 
 import android.content.Context;
+import android.support.annotation.Nullable;
 
 import com.fbcti.sanbot.bridge.robot.DataResult;
+import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Defines the common audio device management contract used by all audio device implementations.
+ * Defines callback contract contract for controlling audio captre.
  *
- * Implementations manage the lifecycle of a specific audio backend, expose methods for opening and
- * releasing the audio stream, and for starting and stopping audio recording.
- *
- * @version     1.0.001
- * @date        7 Sep 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
+ * - interface now declares single openAudioStream() method that is used for both audio streaming
+ *   and audio recording (1.0.001)
  */
 public interface BridgeAudioManager
 {
     /**
      * Initializes the audio manager.
+     *
+     * Audio device-specific implementations of this interface must implement this method.
      *
      * @param   context         Android application context
      * @param   args            additional initialization arguments
@@ -33,85 +40,58 @@ public interface BridgeAudioManager
 
     /**
      * Shuts down the audio manager.
+     *
+     * Audio device-specific implementations of this interface must implement this method.
      */
     void shutdown();
 
     /**
-     * Registers a new audio capture client with the live stream.
+     * Opens a microphone capture for recording or streaming.
      *
-     * @param   recordingParams optional audio recording parameters
+     * Audio device-specific implementations of this interface must implement this method.
      *
-     * @return  live stream handle on success, or -1 if stream could not be opened
+     * @param   muted           specifies whether the capture starts muted
+     * @param   droppedFrames   optional shared counter for dropped frames
+     * @param   closeListener   optional callback invoked when the capture closes
+     *
+     * @return  opened capture, or @c null if the microphone is unavailable
      */
-    long openAudioStream(Map<String, Object> recordingParams);
-
-    /**
-     * Starts recording audio.
-     *
-     * @param   length          number of seconds of audio to record
-     *
-     * @return  array of bytes containing recorded audio as in-memory @c WAV file
-     */
-    byte[] recordAudio(int length);
-
-    /**
-     * Stops recording audio.
-     *
-     */
-    void stopAudioRecording();
-
-    /**
-     * Unregisters an audio capture client from the live stream.
-     */
-    void releaseAudioStream();
+    @Nullable
+    AudioCapture openAudioStream(boolean muted, @Nullable AtomicLong droppedFrames, @Nullable AudioCapture.CloseListener closeListener);
 
     /**
      * Builds a data map containing camera manager status data.
      *
+     * Audio device-specific implementations of this interface must implement this method.
+     *
      * @return  Java @c Map instance containing status data
      */
-    public Map<String, Object> buildStatusData();
+    Map<String, Object> buildStatusData();
 
     /**
      * Builds a data map containing live audio stream status data.
+     *
+     * Audio device-specific implementations of this interface must implement this method.
      *
      * @return  Java @c Map instance containing status data
      */
     Map<String, Object> buildAudioData();
 
     /**
-     * Returns @c true if audio recorder is available.
+     * Checks whether audio capture available.
      *
-     * @return  @c true if audio recorder is available, @c false if audio recorder is not available
-     */
-    boolean isRecorderAvailable();
-
-    /**
-     * Returns current audio status.
+     * Audio device-specific implementations of this interface must implement this method.
      *
-     * @return  AudioStatus enumerator value specifying audio status
+     * @return  @c true if audio is available, or @c false if not
      */
-    AudioStatus getAudioStatus();
+    boolean isAudioAvailable();
 
     /**
      * Returns the last reported error.
      *
+     * Audio device-specific implementations of this interface must implement this method.
+     *
      * @return  DataResult instance containing last reported error.
      */
     DataResult getError();
-
-    /**
-     * Enumerator defining audio device status.
-     */
-    enum AudioStatus
-    {
-        NOT_INITIALIZED,            ///< Audio device is not yet initialized.
-        AVAILABLE,                  ///< Audio device is available.
-        PLAYING,                    ///< Audio devive is actively playing.
-        RECORD_STARTING,            ///< Audio recording stream is open and worker is starting.
-        RECORDING,                  ///< Audio devive is actively recording.
-        RECORD_STOPPING,            ///< A request to stop recording is received.
-        STOPPED,                    ///< Audio device has been shut down.
-        ERROR                       ///< Audio device is in error state.
-    }
 }

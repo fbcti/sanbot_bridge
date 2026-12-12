@@ -44,10 +44,13 @@ import java.util.Map;
  * wrappers, and common helpers for camera stream responses. It owns the camera manager class that
  * implements the BridgeCameraManager interface.
  *
- * @version     1.0.001
- * @date        11 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public abstract class BridgeCameraUnit extends BridgeUnit
 {
@@ -109,17 +112,15 @@ public abstract class BridgeCameraUnit extends BridgeUnit
     /** Lock protecting short-lived camera state transitions. */
     private final Object stateLock = new Object();
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs the base portion of a camera unit.
+     * Creates the base portion of a camera unit.
      *
      * The base class constructor is called to copy the callback host to a member variable, The
      * application context is validated and copied to a member variable, the persistent bridge
      * bridge configuration, camera name, and specific camera settings are copied to member
-     * variables. A predefined image used when the application is running in similator mode is
+     * variables. A predefined image used when the application is running in simulator mode is
      * loaded
      *
      * @param   context         Android application context
@@ -140,7 +141,7 @@ public abstract class BridgeCameraUnit extends BridgeUnit
         Context applicationContext = context.getApplicationContext();
         this.context = (applicationContext != null) ? applicationContext : context;
 
-        // Copy camera name and persisten bridge configuration,
+        // Copy camera name and persistent bridge configuration,
         this.config = config;
         this.cameraName = cameraName;
 
@@ -151,9 +152,12 @@ public abstract class BridgeCameraUnit extends BridgeUnit
         predefinedImage = new Image(context.getResources(), R.drawable.camera_capture);
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Common Camera Unit Operations
-     *
+     * @name    Common Camera Unit Operations
      * @{
      */
 
@@ -265,7 +269,7 @@ public abstract class BridgeCameraUnit extends BridgeUnit
      * client disconnects from the stream, the client is unregistered. The camera manager is
      * responsible for closing the stream if no more clients are connected.
      *
-     * @param   outputStream    output stream to write MJPEG data to
+     * @param   output          output stream to write MJPEG data to
      * @param   socket          active client socket
      * @param   params          optional camera and process parameters
      *
@@ -273,9 +277,9 @@ public abstract class BridgeCameraUnit extends BridgeUnit
      * parameter. If more frames are received (i.e. the camera frame rate has a higher value) excess
      * frames are dropped.
      *
-     * @throws  IOException     thrown when writing the stream fails
+     * @throws  IOException     thrown if writing the stream fails
      */
-    public void writeVideoStream(OutputStream outputStream, Socket socket, Map<String, Object> params) throws IOException
+    public void writeVideoStream(OutputStream output, Socket socket, Map<String, Object> params) throws IOException
     {
         // Create a copy of the camera manager. Since this is a long-running function that can not
         // be fully synchronized, there is a small risk the actual camera manager is nulled by the
@@ -287,14 +291,14 @@ public abstract class BridgeCameraUnit extends BridgeUnit
             // Return error response if camera manager is not available.
             if (cameraManager == null)
             {
-                errorHtml(outputStream, BridgeResult.Code.NOT_READY, "Orbbec camera not available");
+                errorHtml(output, BridgeResult.Code.NOT_READY, "Orbbec camera not available");
                 return;
             }
 
             // Open video stream if not already open. Return error response on failure.
             if (cameraManager.openVideoStream(effectiveParams) < 0)
             {
-                errorHtml(outputStream, cameraManager.getError());
+                errorHtml(output, cameraManager.getError());
                 return;
             }
         }
@@ -310,15 +314,11 @@ public abstract class BridgeCameraUnit extends BridgeUnit
             long[] lastSentFrameTimestamp = new long[] { -1L };
 
             // Start streaming.
-            writeMjpegStream(outputStream, socket, new FrameBuffer() {
-                @Override
-                public byte[] getNextFrame()
-                {
-                    // Get latest video frame.
-                    Image image = getLatestVideoFrame(frameInterval, lastSentFrameTimestamp);
-                    if ((image == null) || (image.hasImage() == false)) return null;
-                    return image.getBytes(Image.Type.JPEG, quality);
-                }
+            writeMjpegStream(output, socket, (FrameBuffer)() -> {
+                // Get latest video frame.
+                Image image = getLatestVideoFrame(frameInterval, lastSentFrameTimestamp);
+                if ((image == null) || (image.hasImage() == false)) return null;
+                return image.getBytes(Image.Type.JPEG, quality);
             });
         }
         finally
@@ -469,7 +469,7 @@ public abstract class BridgeCameraUnit extends BridgeUnit
      * Retrieves camera unit status data.
      *
      * This method calls the @c %buildStatusData() method implemented by the concrete subclass of
-     * this class to build a data map cntaining the unit status data.
+     * this class to build a data map containing the unit status data.
      *
      * @return  DataResult instance containing operation result
      */
@@ -480,17 +480,13 @@ public abstract class BridgeCameraUnit extends BridgeUnit
 
     /** @} */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Retrieves the camera name and sensor from the camera alias.
      *
      * The camera is specified either as @c @<name@>-@<sensor@> or just @c @<name@>. If the camera
      * name is valid and the specified request parameters do not contain a @c sensor parameter, a
-     * @c sensor parameter is added to the parameters. If a @c sensor pameter is already spoecified,
-     * the sensor specified in the camera name is ignored.
+     * @c sensor parameter is added to the parameters. If a @c sensor parameter is already
+     * specified, the sensor specified in the camera name is ignored.
      *
      * @param   camera          string from which to retrieve camera name and optional mode
      * @param   params          flexible request parameters
@@ -541,9 +537,9 @@ public abstract class BridgeCameraUnit extends BridgeUnit
         return null;
     }
 
-    /***********************************************************************************************
-     * PROTECTED METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Captures a snapshot image.
@@ -631,21 +627,21 @@ public abstract class BridgeCameraUnit extends BridgeUnit
      * Since the frame buffer only stores the latest video frame, all but the first frame received
      * in the interval are ignored.
      *
-     * @param   outputStream    output stream assigned to socket
+     * @param   output          output stream assigned to socket
      * @param   socket          active client socket
      * @param   frameBuffer     host object providing video frames
      *
-     * @throws  IOException thrown when writing to the output stream fails
+     * @throws  IOException     thrown if writing to the output stream fails
      */
-    protected void writeMjpegStream(OutputStream outputStream, Socket socket, FrameBuffer frameBuffer) throws IOException
+    protected void writeMjpegStream(OutputStream output, Socket socket, FrameBuffer frameBuffer) throws IOException
     {
-        writeMjpegHeaders(outputStream);
+        writeMjpegHeaders(output);
         while ((unitStatus == UnitStatus.STARTED) && (socket.isClosed() == false) && (Thread.currentThread().isInterrupted() == false))
         {
             byte[] frame = frameBuffer.getNextFrame();
             if (Thread.currentThread().isInterrupted()) break;
             if ((frame == null) || (frame.length == 0)) continue;
-            writeMjpegFrame(outputStream, frame);
+            writeMjpegFrame(output, frame);
         }
     }
 
@@ -883,7 +879,7 @@ public abstract class BridgeCameraUnit extends BridgeUnit
     /**
      * Pauses the thread for the specified time.
      *
-     * @param   time time to pause in milliseconds
+     * @param   time            time to pause thread in milliseconds
      */
     protected void sleep(long time)
     {
@@ -903,50 +899,48 @@ public abstract class BridgeCameraUnit extends BridgeUnit
         return Math.max(1L, Math.round(1000.0/fps));
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Writes MJPEG response headers to the output stream.
      *
-     * @param   outputStream    output stream to write MJPEG response headers to
+     * @param   output          output stream to write MJPEG response headers to
      *
-     * @throws  IOException thrown if MJPEG response headers can not be written
+     * @throws  IOException     thrown if MJPEG response headers can not be written
      */
-    private void writeMjpegHeaders(@NonNull OutputStream outputStream) throws IOException
+    private void writeMjpegHeaders(@NonNull OutputStream output) throws IOException
     {
-        StringBuilder headers = new StringBuilder();
-        headers.append("HTTP/1.1 200 OK\r\n");
-        headers.append("Content-Type: multipart/x-mixed-replace; boundary=").append(MJPEG_BOUNDARY).append("\r\n");
-        headers.append("Cache-Control: no-cache\r\n");
-        headers.append("Pragma: no-cache\r\n");
-        headers.append("Connection: close\r\n");
-        headers.append("Access-Control-Allow-Origin: *\r\n");
-        headers.append("Access-Control-Allow-Headers: Content-Type, X-API-Key, X-Request-Id\r\nAccess-Control-Allow-Private-Network: true\r\n");
-        headers.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n");
-        outputStream.write(headers.toString().getBytes(StandardCharsets.UTF_8));
-        outputStream.flush();
+        String headers = "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: multipart/x-mixed-replace; boundary=" + MJPEG_BOUNDARY + "\r\n" +
+            "Cache-Control: no-cache\r\n" +
+            "Pragma: no-cache\r\n" +
+            "Connection: close\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Headers: Content-Type, X-API-Key, X-Request-Id\r\nAccess-Control-Allow-Private-Network: true\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n";
+        output.write(headers.getBytes(StandardCharsets.UTF_8));
+        output.flush();
     }
 
     /**
      * Writes a single MJPEG frame to the output stream.
      *
-     * @param   outputStream    output stream to write MJPEG response headers to
+     * @param   output          output stream to write MJPEG response headers to
      * @param   frame           binary frame data
      *
-     * @throws  IOException thrown if frame can not be written
+     * @throws  IOException     thrown if frame can not be written
      */
-    private void writeMjpegFrame(@NonNull OutputStream outputStream, @NonNull byte[] frame) throws IOException
+    private void writeMjpegFrame(@NonNull OutputStream output, @NonNull byte[] frame) throws IOException
     {
-        StringBuilder partHeaders = new StringBuilder();
-        partHeaders.append("--").append(MJPEG_BOUNDARY).append("\r\n");
-        partHeaders.append("Content-Type: image/jpeg\r\n");
-        partHeaders.append("Content-Length: ").append(frame.length).append("\r\n\r\n");
-        outputStream.write(partHeaders.toString().getBytes(StandardCharsets.UTF_8));
-        outputStream.write(frame);
-        outputStream.write("\r\n".getBytes(StandardCharsets.UTF_8));
-        outputStream.flush();
+        String partHeaders = "--" + MJPEG_BOUNDARY + "\r\n" +
+            "Content-Type: image/jpeg\r\n" +
+            "Content-Length: " + frame.length + "\r\n\r\n";
+        output.write(partHeaders.getBytes(StandardCharsets.UTF_8));
+        output.write(frame);
+        output.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        output.flush();
     }
 
     /**
@@ -963,9 +957,9 @@ public abstract class BridgeCameraUnit extends BridgeUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** INTERFACE FrameBuffer ***
 
     /**
      * Defines video stream frame buffer callback contract.
@@ -979,4 +973,6 @@ public abstract class BridgeCameraUnit extends BridgeUnit
          */
         byte[] getNextFrame();
     }
+
+    //endregion
 }

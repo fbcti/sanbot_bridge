@@ -63,16 +63,16 @@ import java.util.Map;
  * - @c fps: Integer that specifies frame capture rate. This is not the capture rate of the
  *   camera, but the rate at which frames are retrieved from the frame buffer. Allowed range is
  *   from 1 to the value defined by @c MAX_STREAM_FPS base class member variable; default is
- *   defined by the base class @c DEFAULT_STREAM_FPS memver variable.
+ *   defined by the base class @c DEFAULT_STREAM_FPS member variable.
  * - @c quality: Integer that specified @e MJPEG encoding quality. Allowed range is specified by
- *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base cass member variables; default is
+ *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base class member variables; default is
  *   @c defined by DEFAULT_MJPEG_QUALITY.
  *
  * The following parameters are supported for snapshot. still and face image capture:
  * - @c format: Image encoding format. One of ["JPEG", "PNG", "WEBP"], default is specified by
  *   @c DEFAULT_IMAGE_FORMAT defined in the OrbbecCameraManager class
  * - @c quality: Integer that specified @e MJPEG encoding quality. Allowed range is specified by
- *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base cass member variables; default is
+ *   @c MIN_MJPEG_QUALITY to @c MAX_MJPEG_QUALITY defined in base class member variables; default is
  *   @c defined by DEFAULT_MJPEG_QUALITY.
  * - @c flip: If @c true, flip (vertically mirror) image. Default is @c false.
  * = @c width: If set, the image is resized to the new width. If no @c height is specified the
@@ -80,13 +80,14 @@ import java.util.Map;
  * = @c height: If set, the image is resized to the new height. If no @c width is specified the
  *   image is resized keeping the original aspect ratio.
  *
- * @version     1.0.001
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: minor comment updates (1.0.003)
+ * - code refactor (1.1.001)
+ * - minor comment updates (1.0.003)
  */
 public final class SanbotCameraUnit extends BridgeCameraUnit
 {
@@ -102,12 +103,10 @@ public final class SanbotCameraUnit extends BridgeCameraUnit
     /** Sizing factor of frames in face detection imaged. */
     private static final int FACE_FRAME_PADDING_PERCENT = 10;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotCameraUnit instance.
+     * Creates a new SanbotCameraUnit instance.
      *
      * The base class constructor is called to set the Android application context, copy the
      * persistent bridge configuration and callback host to member variables, and set the camera
@@ -126,8 +125,12 @@ public final class SanbotCameraUnit extends BridgeCameraUnit
         super(context, config, eventHost, SanbotCameraManager.CAMERA_NAME);
     }
 
+    //endregion
+
+    //region *** PUBLIC METHODS ***
+
     /**
-     * @name Sanbot Camera Unit Operations
+     * @name    Sanbot Camera Unit Operations
      * @{
      */
 
@@ -230,10 +233,6 @@ public final class SanbotCameraUnit extends BridgeCameraUnit
      * @}
      */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit initialization tasks.
      *
@@ -276,8 +275,8 @@ public final class SanbotCameraUnit extends BridgeCameraUnit
      *
      * @return  Java @c Map instance containing status data
      */
-    @NonNull
     @Override
+    @NonNull
     public synchronized Map<String, Object> buildStatusData()
     {
         Map<String, Object> data = super.buildStatusData();
@@ -285,14 +284,14 @@ public final class SanbotCameraUnit extends BridgeCameraUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** PRIVATE METHODS ***
 
     /**
      * Returns the latest cached item from face capture buffer if available,
      *
-     * @param   index        last in-first out index of face capture to retrieve
+     * @param   index       last in-first out index of face capture to retrieve
      *
      * @return  Image instance, or @c null if no capture is available
      */
@@ -346,4 +345,6 @@ public final class SanbotCameraUnit extends BridgeCameraUnit
         }
         image.drawFrames(FACE_FRAME_COLOR, FACE_FRAME_WIDTH);
     }
+
+    //endregion
 }

@@ -28,6 +28,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import org.jetbrains.annotations.Contract;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -50,13 +52,14 @@ import java.util.Set;
  * validates the definitions and saves them to @c modules.json in the application's private files
  * directory. Bridge reads the saved registry when it initializes.
  *
- * @version     1.0.007
- * @date        17 Nov 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.007
  * @changelog
- * - DOC: documented module configuration fields and added a Flow Runner example (1.0.008)
+ * - code refactor (1.1.001)
+ * - documented module configuration fields (1.0.008)
  */
 public class BridgeModulesActivity extends AppCompatActivity
 {
@@ -73,7 +76,7 @@ public class BridgeModulesActivity extends AppCompatActivity
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
 
     /**
-     * @name User Interface Controls
+     * @name    User Interface Controls
      * @{
      */
 
@@ -122,10 +125,37 @@ public class BridgeModulesActivity extends AppCompatActivity
     private boolean updatingSelector;
 
     /**
-     * @name Activity Callbacks
+     * @name    Activity Callbacks
      * These callbacks override methods implemented by the Android @c AppCompatActivity class.
      * @{
      */
+
+    //region *** PUBLIC METHODS ***
+
+    /**
+     * Callback invoked when a menu item is selected.
+     *
+     * Selecting the @e Back button in the action bar closes the activity. Other menu items are
+     * passed to the handler implemented by the @c AppCompatActivity base class.
+     *
+     * @param   item            selected menu item
+     *
+     * @return  @c true for the Back button, return value of the base class handler for other items
+     */
+    @Override
+    public boolean onOptionsItemSelected(@NonNull MenuItem item)
+    {
+        if (item.getItemId() == android.R.id.home)
+        {
+            finish();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Callback invoked when the activity is created.
@@ -197,32 +227,11 @@ public class BridgeModulesActivity extends AppCompatActivity
         if (service != null) service.setActivityVisible(true);
     }
 
-    /**
-     * Callback invoked when a menu item is selected.
-     *
-     * Selecting the @e Back button in the action bar closes the activity. Other menu items are
-     * passed to the handler implemented by the @c AppCompatActivity base class.
-     *
-     * @param   item            selected menu item
-     *
-     * @return  @c true for the Back button, return value of the base class handler for other items
-     */
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item)
-    {
-        if (item.getItemId() == android.R.id.home)
-        {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
     /** @} */
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Sets the event handlers for the module editor's information buttons.
@@ -496,7 +505,7 @@ public class BridgeModulesActivity extends AppCompatActivity
      * @return  @c null to indicate that registry validation failed
      */
     @Nullable
-    private JsonObject showError(int index, EditText control, int messageId)
+    private JsonObject showError(int index, @NonNull EditText control, int messageId)
     {
         refreshSelector(index);
         control.setError(getString(messageId));
@@ -543,6 +552,7 @@ public class BridgeModulesActivity extends AppCompatActivity
      *
      * @return  @c File representing the @c modules.json path
      */
+    @NonNull
     private File getModuleConfigFile()
     {
         return new File(getFilesDir(), MODULE_CONFIG_FILE);
@@ -569,6 +579,7 @@ public class BridgeModulesActivity extends AppCompatActivity
      *
      * @return  trimmed lowercase text, or an empty string if @p value is @c null
      */
+    @NonNull
     private static String normalize(String value)
     {
         return (value != null) ? value.trim().toLowerCase(Locale.US) : "";
@@ -581,6 +592,7 @@ public class BridgeModulesActivity extends AppCompatActivity
      *
      * @return  trimmed control text, or an empty string if @p control is @c null
      */
+    @NonNull
     private static String text(EditText control)
     {
         return (control != null) ? control.getText().toString().trim() : "";
@@ -598,25 +610,29 @@ public class BridgeModulesActivity extends AppCompatActivity
         optionsEditText.setError(null);
     }
 
-    /***********************************************************************************************
-     * CLASSES / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** CLASS ModuleSelectionListener ***
 
     /**
      * Handles selection changes in the module selector.
      */
     private final class ModuleSelectionListener implements AdapterView.OnItemSelectedListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Callback invoked when a module is selected.
          *
          * The current editor values are captured before displaying the selected module. The
          * callback does nothing while the selector is being rebuilt or the module list is empty.
          *
-         * @param   parent          selector that received the selection
-         * @param   view            view displaying the selected item
-         * @param   position        position of the selected module in the adapter
-         * @param   id              row ID of the selected item
+         * @param   parent      selector that received the selection
+         * @param   view        view displaying the selected item
+         * @param   position    position of the selected module in the adapter
+         * @param   id          row ID of the selected item
          */
         @Override
         public void onItemSelected(AdapterView<?> parent, View view, int position, long id)
@@ -631,13 +647,17 @@ public class BridgeModulesActivity extends AppCompatActivity
          *
          * The empty state is handled by refreshSelector().
          *
-         * @param   parent          selector whose selection was cleared
+         * @param   parent      selector whose selection was cleared
          */
         @Override
         public void onNothingSelected(AdapterView<?> parent)
         {
         }
     }
+
+    //endregion
+
+    //region  *** CLASS ModuleDefinition ***
 
     /**
      * Stores the editable values for one external module definition.
@@ -668,12 +688,16 @@ public class BridgeModulesActivity extends AppCompatActivity
         /** Original registry entry used to preserve additional properties. */
         JsonObject original = new JsonObject();
 
+        /*******************************************************************************************
+         * PACKAGE-PRIVATE METHODS
+         ******************************************************************************************/
+
         /**
          * Parses a module definition from the registry.
          *
          * The required fields must contain values and any supplied options must be a JSON object.
          *
-         * @param   element         JSON element containing a module definition
+         * @param   element     JSON element containing a module definition
          *
          * @return  editable module definition, or @c null if the entry is invalid
          */
@@ -731,7 +755,7 @@ public class BridgeModulesActivity extends AppCompatActivity
          * The original entry is copied to preserve additional properties. Empty options are
          * omitted from the entry.
          *
-         * @param   options         validated startup options
+         * @param   options     validated startup options
          *
          * @return  module definition as a @c JsonObject
          */
@@ -751,4 +775,6 @@ public class BridgeModulesActivity extends AppCompatActivity
             return object;
         }
     }
+
+    //endregion
 }

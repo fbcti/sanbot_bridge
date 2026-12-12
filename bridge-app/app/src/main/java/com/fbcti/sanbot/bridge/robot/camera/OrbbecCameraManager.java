@@ -82,14 +82,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * format, and just retains the luminance byte only to produce a gray-scale image,
  * @endparblock
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - FIX: fixed wrong image type in decodeDepthAsGray8() (1.1.003)
- * - FIX: fixed incorrect array size in decodeDepthAsRgb() (1.1.003)
+ * - code refactor (1.1.001)
+ * - fixed wrong image type in decodeDepthAsGray8() (1.0.003)
+ * - fixed incorrect array size in decodeDepthAsRgb() (1.0.003)
  */
 public final class OrbbecCameraManager implements BridgeCameraManager
 {
@@ -230,12 +231,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
     /** Last reported error. */
     private DataResult error = null;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new OrbbecCameraManager instance.
+     * Creates a new OrbbecCameraManager instance.
      *
      * The base class constructor is called to copy the event host to a member variable.
      *
@@ -250,9 +249,9 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         this.eventHost = eventHost;
     }
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Initializes the camera manager.
@@ -322,7 +321,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      * and ensureStreamOpen() is called to open or reuse the already open shared stream. If
      * successful, the shared stream handle is returned.
      *
-     * @param   captureParams   optional frame capture parameters
+     * @param   captureParams       optional frame capture parameters
      *
      * @return  shared stream handle on success, or -1 if the stream could not be opened
      */
@@ -480,7 +479,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      *
      * This camera manager does not support face image capture and always returns @c null.
      *
-     * @param   lifo        last in-first out index of face capture to retrieve
+     * @param   lifo            last in-first out index of face capture to retrieve
      *
      * @return  latest face image from the buffer, or @c null if face capture is not available
      */
@@ -571,9 +570,9 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      */
     public DataResult getError() { return error; }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Initializes the Orbbec camera.
@@ -971,9 +970,9 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      * After each wait interval the camera status is checked again. The wait is repeated until the
      * camera becomes available or the maximum number of retries is exceeded.
      *
-     * @param   stream stream for which to check availability (always shared stream)
+     * @param   stream          stream for which to check availability (always shared stream)
      *
-     * @return @return  @c true if the stream is available, or @c false otherwise
+     * @return  @c true if the stream is available, or @c false otherwise
      */
     private boolean waitForStream(Stream stream)
     {
@@ -1063,11 +1062,11 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      * If the application is running in emulator there is nothing to open and a random stream handle
      * is returned.
      *
-     * @param   stream          Stream instance representing stream to open
-     * @param   camera          OpenNI2 @c Device instance representing camera device
-     * @param   captureParams   optional frame capture parameters
-     * @param   captureMode     frame capture mode specifying frame resolution
-     * @param   decodeMode      frame decode mode
+     * @param   stream              Stream instance representing stream to open
+     * @param   camera              OpenNI2 @c Device instance representing camera device
+     * @param   captureParams       optional frame capture parameters
+     * @param   captureMode         frame capture mode specifying frame resolution
+     * @param   decodeMode          frame decode mode
      *
      * @return  stream handle (camera id) if stream was successfully opened, or -1 on failure
      */
@@ -1386,8 +1385,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
     }
 
     /**
-     * @name Image Format Conversion
-     *
+     * @name    Image Format Conversion
      * @{
      */
 
@@ -1432,7 +1430,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      * - offset 24: integer value specifying image height,
      * - offset 28: integer value specifying bytes per pixel.
      *
-     * @param   bytes           bytea array containing depth or infrared frame data
+     * @param   bytes           byte array containing depth or infrared frame data
      * @param   stream          stream on which data was received
      */
     private void decodeAsRaw(@NonNull byte[] bytes, @NonNull Stream stream)
@@ -1859,7 +1857,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
     /**
      * Returns a data map specifying the live video stream status.
      *
-     * @param stream    stream for which to return status data
+     * @param   stream          stream for which to return status data
      *
      * @return  Java @c Map instance containing status data
      */
@@ -1950,9 +1948,9 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         BridgeLog.error(TAG, StringUtils.capitalize(error));
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS DeviceOpenListener ***
 
     /**
      * Listener for USB device status events from OpenNI2 @c OpenNIHelper API.
@@ -1971,8 +1969,12 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Countdown latch. */
         private final CountDownLatch usbReady;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new DeviceOpenListener instance.
+         * Creates a new DeviceOpenListener instance.
          *
          * The UsbOpenResult instance and countdown latch are copied to member variables.
          *
@@ -1984,6 +1986,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             this.usbOpenResult = usbOpenResult;
             this.usbReady = usbReady;
         }
+
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
 
         /**
          * Callback method handling successful opening of USB device.
@@ -2029,6 +2035,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         }
     }
 
+    //endregion
+
+    //region *** CLASS FrameListener ***
+
     /**
      * Listener for frame events from OpenNi2 @c VideoStream API.
      *
@@ -2037,6 +2047,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      */
     private final class FrameListener implements VideoStream.NewFrameListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Callback method handling received frame.
          *
@@ -2082,6 +2096,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         }
     }
 
+    //endregion
+
+    //region *** CLASS UsbOpenResult ***
+
     /**
      * Helper class storing USB access request result.
      */
@@ -2093,6 +2111,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Error message. */
         private String error;
     }
+
+    //endregion
+
+    //region *** CLASS Stream ***
 
     /**
      * Helper class for storing stream properties.
@@ -2137,7 +2159,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
          ******************************************************************************************/
 
         /**
-         * Constructs a new Stream instance.
+         * Creates a new Stream instance.
          *
          * Only the stream name is set,all remaining member variables are initialized when the
          * stream is opened or reset.
@@ -2195,7 +2217,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
          * This method calls reset() to clear all stream properties and set the specified status
          * text.
          *
-         * @param   status          stream status text to set after closing the stream
+         * @param   status      stream status text to set after closing the stream
          */
         private void release(String status) { reset(status); }
 
@@ -2229,7 +2251,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /**
          * Builds a metadata map containing the current stream capture settings.
          *
-         * @param cameraParams      active camera parameters
+         * @param cameraParams  active camera parameters
          *
          * @return  Java @c Map instance containing capture metadata
          */
@@ -2267,6 +2289,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         }
     }
 
+    //endregion
+
+    //region *** CLASS CaptureMode ***
+
     /**
      * Helper class for storing frame capture mode properties
      *
@@ -2297,8 +2323,12 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Score assigned to capture mode. */
         private final int score;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new CaptureMode instance.
+         * Creates a new CaptureMode instance.
          *
          * The mode id is derived from the video mode. The capture type, sensor type and video mode
          * are copied to member variables, and a score is assigned to the mode
@@ -2315,6 +2345,40 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             this.videoMode = videoMode;
             this.score = score(videoMode);
         }
+
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
+        /**
+         * Returns a human-readable description of the capture mode.
+         *
+         * The description includes the frame resolution.
+         *
+         * @return  string representation of the frame capture mode
+         */
+        @NonNull
+        public String toString()
+        {
+            String resolution = String.format("%dx%d", videoMode.getResolutionX(), videoMode.getResolutionY());
+            String format;
+            switch (videoMode.getPixelFormat())
+            {
+                case DEPTH_100_UM:
+                    format = "0.1 mm resolution";
+                    break;
+                case DEPTH_1_MM:
+                    format = "1 mm resolution";
+                    break;
+                default:
+                    format = videoMode.getPixelFormat().name() + " encoding";
+            }
+            return  resolution + ", " + format + ", " + videoMode.getFps() + "fps";
+        }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Creates and validates a new frame capture mode.
@@ -2335,7 +2399,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             return (StringUtils.isBlank(captureMode.id) == false) ? captureMode : null;
         }
 
-            /**
+        /**
          * Checks whether the specified capture mode is compatible with the current mode.
          *
          * Capture modes are considered compatible when they have the same capture type, sensor type
@@ -2467,32 +2531,11 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             return ((width >> 4) << 16) | (pixelFormatScore << 12) | (aspectRationScore << 8) | (frameRateScore);
         }
 
-        /**
-         * Returns a human-readable description of the capture mode.
-         *
-         * The description includes the frame resolution.
-         *
-         * @return  string representation of the frame capture mode
-         */
-        @NonNull
-        public String toString()
-        {
-            String resolution = String.format("%dx%d", videoMode.getResolutionX(), videoMode.getResolutionY());
-            String format;
-            switch (videoMode.getPixelFormat())
-            {
-                case DEPTH_100_UM:
-                    format = "0.1 mm resolution";
-                    break;
-                case DEPTH_1_MM:
-                    format = "1 mm resolution";
-                    break;
-                default:
-                    format = videoMode.getPixelFormat().name() + " encoding";
-            }
-            return  resolution + ", " + format + ", " + videoMode.getFps() + "fps";
-        }
     }
+
+    //endregion
+
+    //region *** CLASS DecodeMode ***
 
     /**
      * Helper class for storing frame decode mode properties.
@@ -2545,8 +2588,12 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Colors used to decode depth and infrared data. */
         private final ColorMap.Color[] colors;
 
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
         /**
-         * Constructs a new DecodeMode instance.
+         * Creates a new DecodeMode instance.
          *
          * The id of the requested or default decode mode, the frame width and height and the image
          * type matching the video mode specified by the capture mode are set. If the sensor type
@@ -2598,6 +2645,10 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             // Set color palette (depth sensor and infrared sensor).
             colors = ((captureMode.sensorType != SensorType.COLOR) && ((id != DECODE_RAW))) ? ColorMap.getPalette(id >> 4) : null;
         }
+
+        /*******************************************************************************************
+         * PRIVATE METHODS
+         ******************************************************************************************/
 
         /**
          * Creates and validates a new DecodeMode instance.
@@ -2765,4 +2816,6 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             return (rangeLower < rangeUpper) ? new Range<>(rangeLower, rangeUpper) : new Range<>(rangeUpper, rangeLower);
         }
     }
+
+    //endregion
 }

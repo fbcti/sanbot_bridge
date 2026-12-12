@@ -7,128 +7,139 @@ package com.fbcti.sanbot.bridge.transport;
 import android.support.annotation.NonNull;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 /**
  * Builds a Swagger/OpenAPI 2.0 document for REST client import.
  *
- * @version     1.0.007
- * @date        18 Nov 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.007
  * @changelog
+ * - added @e command:audio:mute command to mute/unmute audio channels (1.1.001)
+ * - code refactor (1.1.001)
  */
 final class OpenApiBuilder
 {
-    private static final String[][] INFO_ENDPOINTS = {
-        {"bridge", "status"},
-        {"bridge", "config"},
-        {"sensor", "orientation"},
-        {"sensor", "infrared"},
-        {"camera", "features"},
-        {"audio", "volume"},
-        {"speech", "features"},
-        {"speech", "status"},
-        {"battery", "status"},
-        {"external", "modules"}
+    /** Endpoints for @e info requests */
+    private static final Endpoint[] INFO_ENDPOINTS = {
+        new Endpoint("bridge", "status", "{\"unit\":\"motion\"}"),
+        new Endpoint("bridge", "config"),
+        new Endpoint("sensor", "orientation"),
+        new Endpoint("sensor", "infrared"),
+        new Endpoint("camera", "features", "{\"camera\":\"sanbot\"}"),
+        new Endpoint("audio", "volume", "{\"channels\":\"music\"}"),
+        new Endpoint("speech", "features"),
+        new Endpoint("speech", "status"),
+        new Endpoint("battery", "status"),
+        new Endpoint("external", "modules")
     };
 
-    private static final String[][] QUERY_ENDPOINTS = {
-        {"led", "whitelight"}
+    /** Endpoints for @e query requests */
+    private static final Endpoint[] QUERY_ENDPOINTS = {
+        new Endpoint("led", "whitelight", "{\"refid\":\"whitelight-1\"}")
     };
 
-    private static final String[][] COMMAND_ENDPOINTS = {
-        {"robot", "move"},
-        {"robot", "walk"},
-        {"robot", "turn"},
-        {"robot", "modular"},
-        {"robot", "stop"},
-        {"robot", "reset"},
-        {"robot", "test"},
-        {"head", "move"},
-        {"head", "turn"},
-        {"head", "nod"},
-        {"head", "location"},
-        {"head", "stop"},
-        {"head", "reset"},
-        {"head", "center"},
-        {"head", "whitelight"},
-        {"head", "led"},
-        {"arms", "move"},
-        {"arms", "stop"},
-        {"arms", "reset"},
-        {"arms", "led"},
-        {"led", "set"},
-        {"face", "emotion"},
-        {"sensor", "config"},
-        {"camera", "config"},
-        {"camera", "reset"},
-        {"camera", "snapshot"},
-        {"camera", "picture"},
-        {"camera", "face"},
-        {"audio", "volume"},
-        {"audio", "play"},
-        {"audio", "record"},
-        {"audio", "stop"},
-        {"audio", "list"},
-        {"audio", "remove"},
-        {"video", "record"},
-        {"video", "stop"},
-        {"video", "list"},
-        {"video", "remove"},
-        {"screen", "image"},
-        {"speech", "config"},
-        {"speech", "say"},
-        {"speech", "stop"},
-        {"speech", "listen"},
-        {"battery", "config"},
-        {"battery", "charge"},
-        {"external", "start"},
-        {"external", "stop"}
+    /** Endpoints for @e command requests */
+    private static final Endpoint[] COMMAND_ENDPOINTS = {
+        new Endpoint("robot", "move", "{\"direction\":\"forward\",\"duration\":5,\"speed\":2}", true),
+        new Endpoint("robot", "walk", "{\"distance\":10,\"speed\":2}", true),
+        new Endpoint("robot", "turn", "{\"angle\":15,\"speed\":2}", true),
+        new Endpoint("robot", "modular", "{\"mode\":\"wander\",\"action\":\"stop\"}", true),
+        new Endpoint("robot", "stop", "{}"),
+        new Endpoint("robot", "reset", "{}"),
+        new Endpoint("robot", "test", "{\"func\":\"queryBatteryStatus\"}", true),
+        new Endpoint("head", "move", "{\"direction\":\"horizontal\",\"angle\":15}", true),
+        new Endpoint("head", "turn", "{\"mode\":\"absolute\",\"angle\":15}", true),
+        new Endpoint("head", "nod", "{\"mode\":\"relative\",\"angle\":5}", true),
+        new Endpoint("head", "location", "{\"hangle\":15,\"vangle\":0,\"lock\":\"none\"}", true),
+        new Endpoint("head", "stop", "{}"),
+        new Endpoint("head", "reset", "{}"),
+        new Endpoint("head", "center", "{}"),
+        new Endpoint("head", "whitelight", "{\"on\":true,\"brightness\":2}"),
+        new Endpoint("head", "led", "{\"side\":\"left\",\"color\":\"blue\"}", true),
+        new Endpoint("arms", "move", "{\"side\":\"right\",\"direction\":\"up\",\"angle\":15,\"speed\":2}", true),
+        new Endpoint("arms", "stop", "{\"side\":\"both\"}"),
+        new Endpoint("arms", "reset", "{\"side\":\"both\",\"speed\":2}"),
+        new Endpoint("arms", "led", "{\"side\":\"right\",\"color\":\"green\"}", true),
+        new Endpoint("led", "set", "{\"part\":\"left_head\",\"color\":\"blue\"}", true),
+        new Endpoint("face", "emotion", "{\"emotion\":\"smile\",\"duration\":5}"),
+        new Endpoint("sensor", "config", "{\"touch\":true,\"orientation\":{\"enable\":true}}"),
+        new Endpoint("camera", "config", "{\"camera\":\"sanbot\",\"active\":true}"),
+        new Endpoint("camera", "reset", "{\"camera\":\"sanbot\"}"),
+        new Endpoint("camera", "snapshot", "{\"camera\":\"sanbot\"}"),
+        new Endpoint("camera", "picture", "{\"camera\":\"sanbot\"}"),
+        new Endpoint("camera", "face", "{\"index\":0}"),
+        new Endpoint("audio", "volume", "{\"music\":50,\"tts\":75}", true),
+        new Endpoint("audio", "mute", "{\"mic\":true,\"music\":false}", true),
+        new Endpoint("audio", "play", "{\"channel\":\"music\",\"filename\":\"example.wav\"}", true),
+        new Endpoint("audio", "record", "{\"duration\":5,\"save\":\"example.wav\"}"),
+        new Endpoint("audio", "stop", "{}"),
+        new Endpoint("audio", "list", "{}"),
+        new Endpoint("audio", "remove", "{\"filename\":\"example.wav\"}", true),
+        new Endpoint("video", "record", "{\"duration\":5,\"filename\":\"example.rec\"}"),
+        new Endpoint("video", "stop", "{}"),
+        new Endpoint("video", "list", "{}"),
+        new Endpoint("video", "remove", "{\"filename\":\"example.rec\"}", true),
+        new Endpoint("screen", "image", "{\"filename\":\"welcome.png\"}"),
+        new Endpoint("speech", "config", "{\"reload\":true}"),
+        new Endpoint("speech", "say", "{\"text\":\"Hello from Sanbot!\"}", true),
+        new Endpoint("speech", "stop", "{}"),
+        new Endpoint("speech", "listen", "{\"language\":\"en\"}"),
+        new Endpoint("battery", "config", "{\"mode\":\"auto\",\"level\":20}", true),
+        new Endpoint("battery", "charge", "{\"cancel\":true}"),
+        new Endpoint("external", "start", "{\"module\":\"flowrunner\"}", true),
+        new Endpoint("external", "stop", "{\"module\":\"flowrunner\"}", true)
     };
 
-    private static final String[][] MEDIA_ENDPOINTS = {
-        {"camera", "snapshot"},
-        {"camera", "picture"},
-        {"camera", "face"},
-        {"audio", "get"},
-        {"video", "get"}
+    /** Endpoints for @e media requests */
+    private static final Endpoint[] MEDIA_ENDPOINTS = {
+        new Endpoint("camera", "snapshot", "{\"camera\":\"sanbot\"}"),
+        new Endpoint("camera", "picture", "{\"camera\":\"sanbot\"}"),
+        new Endpoint("camera", "face", "{\"index\":0}"),
+        new Endpoint("audio", "get", "{\"filename\":\"example.wav\"}"),
+        new Endpoint("video", "get", "{\"filename\":\"example.rec\"}")
     };
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
      * Private constructor preventing utility class instantiation.
      */
     private OpenApiBuilder() {}
 
-    /***********************************************************************************************
-     * PACKAGE PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PACKAGE-PRIVATE METHODS ***
 
     /**
      * Builds the complete Swagger/OpenAPI 2.0 document.
      *
-     * @param   host        REST interface host
-     * @param   version     bridge application version
+     * @param   host            REST interface host
+     * @param   version         bridge application version
      *
      * @return  @c JsonObject instance containing complete Swagger/OpenAPI 2.0 document
      */
     @NonNull
     static JsonObject build(String host, String version)
     {
+        OpenApiBuilder builder = new OpenApiBuilder();
+
         JsonObject document = new JsonObject();
         document.addProperty("swagger", "2.0");
 
+        // Add generic info.
         JsonObject info = new JsonObject();
         info.addProperty("title", "Sanbot Bridge REST API");
         info.addProperty("description", "REST interface for querying and controlling a Sanbot robot.");
         info.addProperty("version", version);
         document.add("info", info);
 
+        // Add connection details.
         document.addProperty("host", host);
         document.addProperty("basePath", "/");
         JsonArray schemes = new JsonArray();
@@ -142,26 +153,34 @@ final class OpenApiBuilder
         document.add("produces", produces);
 
         JsonObject paths = new JsonObject();
-        JsonObject importOperation = operation("bridge", "openapi", "info", true, ResponseKind.OPENAPI);
+
+        // Add special 'openapi' OpenAPI path.
+        JsonObject importOperation = builder.operation(new Endpoint("bridge", "openapi"), "info", true, ResponseType.OPENAPI);
         importOperation.addProperty("operationId", "get_openapi_document");
         importOperation.addProperty("summary", "Download the OpenAPI document");
-        paths.add("/openapi", pathItem("get", importOperation));
-        addEndpoints(paths, "info", "get", INFO_ENDPOINTS, ResponseKind.JSON);
-        addEndpoints(paths, "query", "post", QUERY_ENDPOINTS, ResponseKind.JSON);
-        addEndpoints(paths, "command", "post", COMMAND_ENDPOINTS, ResponseKind.JSON);
-        addEndpoints(paths, "media", "get", MEDIA_ENDPOINTS, ResponseKind.BINARY);
-        paths.add("/v1/stream/camera/video", pathItem("get", operation("camera", "video", "stream", false, ResponseKind.STREAM)));
+        paths.add("/openapi", builder.pathItem("get", importOperation));
+
+        // Add regular OpenAPI paths.
+        builder.addEndpoints(paths, "info", "get", INFO_ENDPOINTS, ResponseType.JSON);
+        builder.addEndpoints(paths, "query", "post", QUERY_ENDPOINTS, ResponseType.JSON);
+        builder.addEndpoints(paths, "command", "post", COMMAND_ENDPOINTS, ResponseType.JSON);
+        builder.addEndpoints(paths, "media", "get", MEDIA_ENDPOINTS, ResponseType.BINARY);
+        paths.add("/v1/stream/camera/video", builder.pathItem("get",
+            builder.operation(new Endpoint("camera", "video"), "stream", false, ResponseType.STREAM)));
         document.add("paths", paths);
-        document.add("securityDefinitions", securityDefinitions());
+
+        // Add OpenAPI definitions.
+        document.add("securityDefinitions", builder.securityDefinitions());
         JsonObject definitions = new JsonObject();
-        definitions.add("BridgeResponse", bridgeResponseSchema());
+        definitions.add("BridgeResponse", builder.bridgeResponseSchema());
         document.add("definitions", definitions);
+
         return document;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region  *** PRIVATE METHODS ***
 
     /**
      * Adds versioned REST endpoints of the specified type to the OpenAPI paths object.
@@ -169,33 +188,33 @@ final class OpenApiBuilder
      * Information endpoints are public, except for the bridge configuration endpoint, which
      * requires an API key. Query, command, and media endpoints also require an API key.
      *
-     * @param   paths       JSON object to which to add endpoints
-     * @param   type        endpoint type (@e info, @e query, @e command or @e media)
-     * @param   method      lowercase HTTP method, such as @c get or @c post
-     * @param   endpoints   module and action pairs to add
-     * @param   output      response format
+     * @param   paths           JSON object to which to add endpoints
+     * @param   type            endpoint type (@e info, @e query, @e command or @e media)
+     * @param   method          lowercase HTTP method, such as @c get or @c post
+     * @param   endpoints       endpoint definitions to add
+     * @param   output          response format
      */
-    private static void addEndpoints(JsonObject paths, String type, String method, @NonNull String[][] endpoints, ResponseKind output)
+    private void addEndpoints(JsonObject paths, String type, String method, @NonNull Endpoint[] endpoints, ResponseType output)
     {
-        for (String[] endpoint : endpoints)
+        for (Endpoint endpoint : endpoints)
         {
             boolean publicEndpoint = (("info".equals(type))
-                && (("bridge".equals(endpoint[0])) && ("config".equals(endpoint[1]))) == false);
-            String path = "/v1/" + type + "/" + endpoint[0] + "/" + endpoint[1];
-            paths.add(path, pathItem(method, operation(endpoint[0], endpoint[1], type, publicEndpoint, output)));
+                && (("bridge".equals(endpoint.module)) && ("config".equals(endpoint.action))) == false);
+            String path = "/v1/" + type + "/" + endpoint.module + "/" + endpoint.action;
+            paths.add(path, pathItem(method, operation(endpoint, type, publicEndpoint, output)));
         }
     }
 
     /**
      * Creates an OpenAPI path item containing one operation.
      *
-     * @param   method      lowercase HTTP method used as the operation key
-     * @param   operation   operation definition for the path
+     * @param   method          lowercase HTTP method used as the operation key
+     * @param   operation       operation definition for the path
      *
      * @return  path item as a @c JsonObject
      */
     @NonNull
-    private static JsonObject pathItem(String method, JsonObject operation)
+    private JsonObject pathItem(String method, JsonObject operation)
     {
         JsonObject pathItem = new JsonObject();
         pathItem.add(method, operation);
@@ -208,26 +227,31 @@ final class OpenApiBuilder
      * The operation describes the API key requirement, request parameters, response schemas, and
      * endpoint-specific media types.
      *
-     * @param   module           Bridge module name
-     * @param   action           action exposed by the module
-     * @param   type             Bridge request type used in the operation ID and summary
-     * @param   publicEndpoint   @c true if the endpoint can be called without an API key
-     * @param   responseKind     format of the successful response
+     * @param   endpoint        endpoint definition
+     * @param   type            bridge request type used in the operation ID and summary
+     * @param   publicEndpoint  @c true if the endpoint can be called without an API key
+     * @param   responseType    format of the successful response
      *
      * @return  operation definition as a @c JsonObject
      */
     @NonNull
-    private static JsonObject operation(String module, String action, String type,
-                                        boolean publicEndpoint, ResponseKind responseKind)
+    private JsonObject operation(@NonNull Endpoint endpoint, String type, boolean publicEndpoint, ResponseType responseType)
     {
+        String module = endpoint.module;
+        String action = endpoint.action;
         JsonObject operation = new JsonObject();
         JsonArray tags = new JsonArray();
         tags.add(module);
         operation.add("tags", tags);
         operation.addProperty("operationId", type + "_" + module + "_" + action);
         operation.addProperty("summary", summary(type, module, action));
+        boolean audioCommand = (("command".equals(type)) && ("audio".equals(module)));
+        boolean setsVolume = ((audioCommand) && ("volume".equals(action)));
+        boolean setsMute = ((audioCommand) && ("mute".equals(action)));
+        if (setsVolume) operation.addProperty("description", "Set the volume for one or more streams. Use stream names as JSON keys with integers from 0 to 100. Supported streams are music, tts, system, alarm, voice_call, ring, and notification.");
+        if (setsMute) operation.addProperty("description", "Mute or unmute one or more streams. Use stream names as JSON keys with true to mute and false to unmute. Supported streams are music, tts, system, alarm, voice_call, ring, notification, and mic. Muting mic pauses live audio delivery while connections stay open.");
 
-        if (!publicEndpoint)
+        if (publicEndpoint == false)
         {
             JsonArray security = new JsonArray();
             JsonObject apiKey = new JsonObject();
@@ -237,34 +261,38 @@ final class OpenApiBuilder
         }
         else operation.add("security", new JsonArray());
 
+        JsonObject payloadExample = (endpoint.payloadExample != null)
+            ? new JsonParser().parse(endpoint.payloadExample).getAsJsonObject() : null;
         JsonArray parameters = new JsonArray();
         parameters.add(headerParameter("X-Request-Id", "Optional request correlation identifier"));
-        if (responseKind == ResponseKind.BINARY || responseKind == ResponseKind.STREAM)
-            addMediaParameters(parameters);
-        if ("command".equals(type) || "query".equals(type)) parameters.add(bodyParameter());
+        if ((responseType == ResponseType.BINARY) || (responseType == ResponseType.STREAM))
+            addMediaParameters(parameters, payloadExample);
+        if (("info".equals(type)) && (payloadExample != null)) addInfoParameters(parameters, payloadExample);
+        if (("command".equals(type)) || ("query".equals(type))) parameters.add(bodyParameter(endpoint.bodyRequired, payloadExample));
         operation.add("parameters", parameters);
 
-        if (responseKind == ResponseKind.BINARY)
-            operation.add("produces", stringArray("application/octet-stream", "image/jpeg",
-                "audio/wav", "video/mp4"));
-        else if (responseKind == ResponseKind.STREAM)
+        if (responseType == ResponseType.BINARY)
+            operation.add("produces", stringArray("application/octet-stream", "image/jpeg", "audio/wav", "video/mp4"));
+        else if (responseType == ResponseType.STREAM)
             operation.add("produces", stringArray("multipart/x-mixed-replace"));
 
-        operation.add("responses", responses(responseKind, !publicEndpoint));
+        JsonObject responses = responses(responseType, !publicEndpoint);
+        if ((setsVolume) || (setsMute)) responses.add("406", jsonResponse("Request body contains no valid stream entry"));
+        operation.add("responses", responses);
         return operation;
     }
 
     /**
      * Builds the summary displayed for a REST operation.
      *
-     * @param   type        Bridge request type
-     * @param   module      Bridge module name
-     * @param   action      action exposed by the module
+     * @param   type            bridge request type
+     * @param   module          bridge module name
+     * @param   action          action exposed by the module
      *
      * @return  human-readable summary of the operation
      */
     @NonNull
-    private static String summary(String type, String module, String action)
+    private String summary(String type, String module, String action)
     {
         if ("info".equals(type)) return "Get " + module + " " + action + " information";
         if ("query".equals(type)) return "Submit asynchronous " + module + " " + action + " query";
@@ -275,24 +303,28 @@ final class OpenApiBuilder
     }
 
     /**
-     * Defines the optional JSON body for command and query operations.
+     * Defines the JSON body for command and query operations.
      *
      * The body can contain the operation's data directly or an envelope with @c id and @c data.
+     *
+     * @param   required        whether a request body is required
+     * @param   example         example body, if available
      *
      * @return  OpenAPI body parameter definition
      */
     @NonNull
-    private static JsonObject bodyParameter()
+    private JsonObject bodyParameter(boolean required, JsonObject example)
     {
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
         schema.addProperty("additionalProperties", true);
+        if (example != null) schema.add("example", example);
 
         JsonObject parameter = new JsonObject();
         parameter.addProperty("name", "body");
         parameter.addProperty("in", "body");
-        parameter.addProperty("required", false);
-        parameter.addProperty("description", "Command data object, or an envelope containing id and data.");
+        parameter.addProperty("required", required);
+        parameter.addProperty("description", "Request data object, or an envelope containing id and data.");
         parameter.add("schema", schema);
         return parameter;
     }
@@ -300,18 +332,18 @@ final class OpenApiBuilder
     /**
      * Builds the responses documented for an operation, keyed by HTTP status code.
      *
-     * @param   kind                format of the successful response
-     * @param   protectedEndpoint   @c true to include the missing or invalid API key response
+     * @param   type            response type
+     * @param   secured         @c true if operation requires API key
      *
      * @return  OpenAPI responses object
      */
     @NonNull
-    private static JsonObject responses(ResponseKind kind, boolean protectedEndpoint)
+    private JsonObject responses(ResponseType type, boolean secured)
     {
         JsonObject responses = new JsonObject();
-        responses.add("200", response("Successful response", successSchema(kind)));
+        responses.add("200", response("Successful response", successSchema(type)));
         responses.add("400", jsonResponse("Malformed request"));
-        if (protectedEndpoint) responses.add("401", jsonResponse("Missing or invalid API key"));
+        if (secured) responses.add("401", jsonResponse("Missing or invalid API key"));
         responses.add("404", jsonResponse("Unsupported endpoint"));
         responses.add("500", jsonResponse("Bridge or robot operation failed"));
         responses.add("503", jsonResponse("Requested service or media is unavailable"));
@@ -321,18 +353,16 @@ final class OpenApiBuilder
     /**
      * Selects the schema for a successful response.
      *
-     * @param   kind        response kind specifying a Bridge response, OpenAPI document, or media
+     * @param   type            response type
      *
      * @return  OpenAPI schema for the response body
      */
     @NonNull
-    private static JsonObject successSchema(ResponseKind kind)
+    private JsonObject successSchema(ResponseType type)
     {
         JsonObject schema = new JsonObject();
-        if (kind == ResponseKind.JSON)
-            schema.addProperty("$ref", "#/definitions/BridgeResponse");
-        else if (kind == ResponseKind.OPENAPI)
-            schema.addProperty("type", "object");
+        if (type == ResponseType.JSON) schema.addProperty("$ref", "#/definitions/BridgeResponse");
+        else if (type == ResponseType.OPENAPI) schema.addProperty("type", "object");
         else schema.addProperty("type", "file");
         return schema;
     }
@@ -345,7 +375,7 @@ final class OpenApiBuilder
      * @return  OpenAPI response definition
      */
     @NonNull
-    private static JsonObject jsonResponse(String description)
+    private JsonObject jsonResponse(String description)
     {
         JsonObject schema = new JsonObject();
         schema.addProperty("$ref", "#/definitions/BridgeResponse");
@@ -361,7 +391,7 @@ final class OpenApiBuilder
      * @return  OpenAPI response definition
      */
     @NonNull
-    private static JsonObject response(String description, JsonObject schema)
+    private JsonObject response(String description, JsonObject schema)
     {
         JsonObject response = new JsonObject();
         response.addProperty("description", description);
@@ -378,7 +408,7 @@ final class OpenApiBuilder
      * @return  OpenAPI header parameter definition
      */
     @NonNull
-    private static JsonObject headerParameter(String name, String description)
+    private JsonObject headerParameter(String name, String description)
     {
         JsonObject parameter = new JsonObject();
         parameter.addProperty("name", name);
@@ -390,21 +420,38 @@ final class OpenApiBuilder
     }
 
     /**
+     * Appends the URL query parameters accepted by an information endpoint.
+     *
+     * @param   parameters      operation parameter array to extend
+     * @param   examples        example query values for this endpoint
+     */
+    private void addInfoParameters(@NonNull JsonArray parameters, @NonNull JsonObject examples)
+    {
+        if (examples.has("unit"))
+            parameters.add(queryParameter("unit", "Bridge unit name or comma-separated unit names", "string", examples));
+        if (examples.has("camera"))
+            parameters.add(queryParameter("camera", "Camera name", "string", examples));
+        if (examples.has("channels"))
+            parameters.add(queryParameter("channels", "Audio channel filter", "string", examples));
+    }
+
+    /**
      * Appends the optional camera and file query parameters documented for media operations.
      *
      * @param   parameters      operation parameter array to extend
+     * @param   examples        example query values, if available
      */
-    private static void addMediaParameters(@NonNull JsonArray parameters)
+    private void addMediaParameters(@NonNull JsonArray parameters, JsonObject examples)
     {
-        parameters.add(queryParameter("camera", "Camera name", "string"));
-        parameters.add(queryParameter("filename", "Stored media filename", "string"));
-        parameters.add(queryParameter("index", "Face index", "integer"));
-        parameters.add(queryParameter("size", "Capture size", "string"));
-        parameters.add(queryParameter("quality", "JPEG quality", "integer"));
-        parameters.add(queryParameter("fps", "Frames per second", "integer"));
-        parameters.add(queryParameter("zoom", "Camera zoom", "integer"));
-        parameters.add(queryParameter("warmuptime", "Camera warm-up time in milliseconds", "integer"));
-        parameters.add(queryParameter("exposure", "Camera exposure setting", "string"));
+        parameters.add(queryParameter("camera", "Camera name", "string", examples));
+        parameters.add(queryParameter("filename", "Stored media filename", "string", examples));
+        parameters.add(queryParameter("index", "Face index", "integer", examples));
+        parameters.add(queryParameter("size", "Capture size", "string", examples));
+        parameters.add(queryParameter("quality", "JPEG quality", "integer", examples));
+        parameters.add(queryParameter("fps", "Frames per second", "integer", examples));
+        parameters.add(queryParameter("zoom", "Camera zoom", "integer", examples));
+        parameters.add(queryParameter("warmuptime", "Camera warm-up time in milliseconds", "integer", examples));
+        parameters.add(queryParameter("exposure", "Camera exposure setting", "string", examples));
     }
 
     /**
@@ -413,11 +460,12 @@ final class OpenApiBuilder
      * @param   name            query parameter name
      * @param   description     description of the parameter value
      * @param   type            OpenAPI type of the parameter value
+     * @param   examples        example query values keyed by parameter name, if available
      *
      * @return  OpenAPI query parameter definition
      */
     @NonNull
-    private static JsonObject queryParameter(String name, String description, String type)
+    private JsonObject queryParameter(String name, String description, String type, JsonObject examples)
     {
         JsonObject parameter = new JsonObject();
         parameter.addProperty("name", name);
@@ -425,6 +473,13 @@ final class OpenApiBuilder
         parameter.addProperty("required", false);
         parameter.addProperty("description", description);
         parameter.addProperty("type", type);
+        JsonElement example = (examples != null) ? examples.get(name) : null;
+        if (example != null)
+        {
+            parameter.add("x-example", example);
+            parameter.addProperty("description", description + ". For example, `" + name + "="
+                + example.getAsString() + "`.");
+        }
         return parameter;
     }
 
@@ -434,7 +489,7 @@ final class OpenApiBuilder
      * @return  OpenAPI security definitions object
      */
     @NonNull
-    private static JsonObject securityDefinitions()
+    private JsonObject securityDefinitions()
     {
         JsonObject securityDefinitions = new JsonObject();
         JsonObject apiKey = new JsonObject();
@@ -448,12 +503,12 @@ final class OpenApiBuilder
     /**
      * Copies strings into a JSON array in the order supplied.
      *
-     * @param   values      strings to add
+     * @param   values          strings to add
      *
      * @return  JSON array containing the supplied strings
      */
     @NonNull
-    private static JsonArray stringArray(@NonNull String... values)
+    private JsonArray stringArray(@NonNull String... values)
     {
         JsonArray array = new JsonArray();
         for (String value : values) array.add(value);
@@ -469,7 +524,7 @@ final class OpenApiBuilder
      * @return  OpenAPI schema for a Bridge response
      */
     @NonNull
-    private static JsonObject bridgeResponseSchema()
+    private JsonObject bridgeResponseSchema()
     {
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
@@ -495,13 +550,13 @@ final class OpenApiBuilder
     /**
      * Defines one typed property in an OpenAPI schema.
      *
-     * @param   type        OpenAPI type of the property
-     * @param   example     optional example value, or @c null to omit it
+     * @param   type            OpenAPI type of the property
+     * @param   example         optional example value, or @c null to omit it
      *
      * @return  OpenAPI property definition
      */
     @NonNull
-    private static JsonObject property(String type, String example)
+    private JsonObject property(String type, String example)
     {
         JsonObject property = new JsonObject();
         property.addProperty("type", type);
@@ -509,5 +564,89 @@ final class OpenApiBuilder
         return property;
     }
 
-    private enum ResponseKind { JSON, OPENAPI, BINARY, STREAM }
+    //endregion
+
+    //region *** CLASS Endpoint ***
+
+    /**
+     * Represents a single immutable endpoint in the OpenAPI document.
+     */
+    private static final class Endpoint
+    {
+        /** Request module. */
+        final String module;
+
+        /** Request action. */
+        final String action;
+
+        /** Example of request payload. */
+        final String payloadExample;
+
+        /** Flag specifying if a payload body is required. */
+        final boolean bodyRequired;
+
+        /*******************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
+        /**
+         * Creates a new Endpoint instance.
+         *
+         * Method parameters are copied to member variables.
+         *
+         * @param   module          request module
+         * @param   action          request action
+         * @param   payloadExample  example of request payload
+         * @param   bodyRequired    flag specifying if a payload body is required
+         */
+        Endpoint(String module, String action, String payloadExample, boolean bodyRequired)
+        {
+            this.module = module;
+            this.action = action;
+            this.payloadExample = payloadExample;
+            this.bodyRequired = bodyRequired;
+        }
+
+        /**
+         * Creates a new Endpoint instance.
+         *
+         * This constructor just calls the generic constructor with the fourth parameter equal to
+         * @c false to indicate the request does not require a payload body.
+         *
+         * @param   module          request module
+         * @param   action          request action
+         * @param   payloadExample  example of request payload
+         */
+        Endpoint(String module, String action, String payloadExample)
+        {
+            this(module, action, payloadExample, false);
+        }
+
+        /**
+         * Creates a new Endpoint instance.
+         *
+         * This constructor just calls the generic constructor with the third and fourth parameters
+         * equal to @c null and @c false to indicate the request does not include a payload example
+         * and does not require a payload body.
+         *
+         * @param   module      request module
+         * @param   action      request action
+         */
+        Endpoint(String module, String action)
+        {
+            this(module, action, null, false);
+        }
+    }
+
+    //endregion
+
+    //region *** ENUMERATOR ResponseType ***
+
+    /**
+     * Enumerates response types.
+     */
+    private enum ResponseType
+    { JSON, OPENAPI, BINARY, STREAM }
+
+    //endregion
 }

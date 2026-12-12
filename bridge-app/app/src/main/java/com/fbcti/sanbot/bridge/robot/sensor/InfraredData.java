@@ -21,10 +21,13 @@ import java.util.Map;
  * window that produced a relayed event. When the report interval elapses it computes the current
  * map and returns a payload only when the configured sensitivity threshold is met.
  *
- * @version     1.0.001
- * @date        9 Sep 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public final class InfraredData
 {
@@ -91,9 +94,7 @@ public final class InfraredData
     /** Flag specifying if an event has been relayed already. */
     private boolean isSent = false;
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //region *** PUBLIC METHODS ***
 
     /**
      * Updates infrared data snapshot and returns event payload if sensitivity threshold is met.
@@ -105,8 +106,8 @@ public final class InfraredData
      * event containing the infrared data is relayed. In both cases the aggregate data for the
      * reporting window is reset.
      *
-     * @param   sensor      sensor id in range [1..17]
-     * @param   value       value reported by specified sensor
+     * @param   sensor          sensor id in range [1..17]
+     * @param   value           value reported by specified sensor
      *
      * @return  event payload, or @c null if the event should be suppressed
      */
@@ -181,7 +182,7 @@ public final class InfraredData
      * compared to the value in the last sent snapshot to determine if a infrared sensor event is
      * relayed.
      *
-     * @param   update      update interval in milliseconds
+     * @param   update          update interval in milliseconds
      *
      *     If @c update is outside the allowed range it is set to its minimum or maximum allowed
      *     value.
@@ -205,12 +206,12 @@ public final class InfraredData
         return (isSent) ? buildReport(lastSentSnapshot) : MapUtils.createMap();
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
-     * Check if two infrared data snapshots are different.
+     * Checks if two infrared data snapshots are different.
      *
      * The data values in the snapshots are converted to vectors, and if the relative distance
      * between the two vectors exceeds the threshold the function returns @c true.
@@ -235,7 +236,7 @@ public final class InfraredData
         for (int i = 0; i < vector1.length; i++)
         {
             double difference = vector1[i] - vector2[i];
-            sum += difference * difference;
+            sum += difference*difference;
         }
         double distance = Math.sqrt(sum);
         double change = relativeChange(distance);
@@ -350,12 +351,12 @@ public final class InfraredData
         return vertical + "_" + horizontal;
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS InfraredSnapshot ***
 
     /**
-     * Stores a infrared data snapshot
+     * Represents a infrared data snapshot
      *
      * A infrared data snapshot consists an array containing of one AggregateData instance per
      * sensor.
@@ -370,7 +371,7 @@ public final class InfraredData
          ******************************************************************************************/
 
         /**
-         * Constructs a new InfraredSnapshot instance
+         * Creates a new InfraredSnapshot instance
          *
          * An instance of AggregateData is created for each sensor.
          *
@@ -475,8 +476,12 @@ public final class InfraredData
         }
     }
 
+    //endregion
+
+    //region *** CLASS InfraredSnapshot ***
+
     /**
-     * Stores aggregate data for single infrared sensor.
+     * Represents aggregated data for single infrared sensor.
      *
      * Values reported by the sensors are in the range <tt>[CLEAR_VALUE...STRONG_VALUE]</tt>,
      * with @c CLEAR_VALUE reported if no object is detected, and @c STRONG_VALUE reported for
@@ -516,7 +521,7 @@ public final class InfraredData
          ******************************************************************************************/
 
         /**
-         * Constructs new instance of AggregateData.
+         * Creates new instance of AggregateData.
          *
          * @param   sensorId        zero-based sensor id for which to create instance
          */
@@ -663,4 +668,6 @@ public final class InfraredData
             return data;
         }
     }
+
+    //endregion
 }

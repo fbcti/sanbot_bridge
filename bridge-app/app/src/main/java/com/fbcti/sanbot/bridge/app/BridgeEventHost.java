@@ -9,15 +9,24 @@ import com.fbcti.sanbot.bridge.transport.BridgeEvent;
 /**
  * Defines event host callback contract.
  *
- * This interface must be implemented by classes to forward bridge requests to the bridge service.
- * The bridge service is responsible for publishing the forwarded events,
+ * The BridgeService class provides an implementations of this interface when creating unit or
+ * manager class to allow that class to requests to the bridge service to publish a bridge events to
+ * its clients.
  *
- * @version     1.0.001
- * @date        7 sep 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public interface BridgeEventHost
 {
+    /**
+     * Called to publish a bridge unit event to all WebSocket clients.
+     *
+     * @param   event           bridge unit event
+     */
     void publishEvent(BridgeEvent event);
 }

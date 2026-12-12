@@ -79,14 +79,15 @@ import java.util.concurrent.atomic.AtomicReference;
  * robot a special emulator release of the application can be build that does not call any method
  * implemented by the Sanbot SDK.
  *
- * @version     1.0.007
- * @date        17 Nov 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: added icon and menu option linked to activity for configuring external modules (1.0.007)
- * - NEW: version number added to title bar (1.0.006)
+ * - code refactor (1.1.001)
+ * - added icon and menu option linked to activity for configuring external modules (1.0.007)
+ * - version number added to title bar (1.0.006)
  */
 public class BridgeMainActivity extends BindBaseActivity
 {
@@ -123,7 +124,7 @@ public class BridgeMainActivity extends BindBaseActivity
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     /**
-     * @name User Interface Controls
+     * @name    User Interface Controls
      * @{
      */
 
@@ -166,6 +167,134 @@ public class BridgeMainActivity extends BindBaseActivity
      * These callbacks override methods implemented by the Sanbot SDK @c BindBaseActivity class.
      * @{
      */
+
+    //region *** PUBLIC METHODS ***
+
+    /**
+     * Callback invoked when the activity window gains or loses focus.
+     *
+     * The @c %onWindowFocusChanged() method implemented by the Sanbot SDK @c BindBaseActivity base
+     * class is called to perform initial handling of the event. Immersive mode must be re-applied
+     * after focus changes because Android may restore the navigation controls while dispatching
+     * focus to the activity.
+     *
+     * @param   hasFocus        @c true if activity window has focus
+     */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus)
+    {
+        super.onWindowFocusChanged(hasFocus);
+        if ((hasFocus) && (screenImageVisible)) setScreenImageOverlayFlags();
+    }
+
+    /**
+     * Callback invoked when the @e Back button is pressed.
+     *
+     * This method just writes a log message. The @c %onBackPressed() method implemented by the
+     * Sanbot SDK @c BindBaseActivity base class is called to perform further handling of the event.
+     */
+    public void onBackPressed()
+    {
+        BridgeLog.info(TAG, "Back button pressed");
+        super.onBackPressed();
+    }
+
+    /**
+     * Callback invoked when a menu is created.
+     *
+     * The menu options are added to the menu. The method returns @c true to display the menu.
+     *
+     * @param   menu            menu that is created
+     *
+     * @return  the method always returns the @c true
+     */
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu)
+    {
+        getMenuInflater().inflate(R.menu.app_actions, menu);
+        return true;
+    }
+
+    /**
+     * Callback invoked when a menu option is selected.
+     *
+     * The handler method for the selected menu option is called. The method returns @c true for the
+     * handled menu options to stop default handling of the event. For other menu options the method
+     * just calls the handler implemented by the Sanbot SDK @c BindBaseActivity base class.
+     *
+     * @param   item            selected menu item
+     *
+     * @return  @c true for handled events, return value of default handler for other events
+     */
+    @Override
+    public boolean onOptionsItemSelected(@NonNull MenuItem item)
+    {
+        int itemId = item.getItemId();
+        if ((itemId == R.id.action_settings) || (itemId == R.id.action_settings_menu))
+        {
+            openSettings();
+            return true;
+        }
+        if ((itemId == R.id.action_modules) || (itemId == R.id.action_modules_menu))
+        {
+            openModules();
+            return true;
+        }
+        if (itemId == R.id.action_restart_service)
+        {
+            restartBridge();
+            return true;
+        }
+        if (itemId == R.id.action_stop_bridge)
+        {
+            stopBridge();
+            return true;
+        }
+        if (itemId == R.id.action_about)
+        {
+            showAboutDialog();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    /**
+     * Callback invoked when permissions are granted or denied.
+     *
+     * The @c %onRequestPermissionsResult() method implemented by the Sanbot SDK @c BindBaseActivity
+     * base class is called to perform initial handling of the event. If the request code is equal
+     * to @c REQUIRED_PERMISSION_REQUEST_CODE, i.e. this event was triggered by the request sent by
+     * this application, the method checks if these permissions are granted and if so starts the
+     * bridge service. If permissions are denied, the application exits.
+     *
+     * @param   requestCode     permission request code
+     * @param   permissions     list of requested permissions
+     * @param   grantResults    list of granted permissions
+     */
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults)
+    {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        // If request is not for required bridge permissions no further handling is required.
+        if (requestCode != REQUIRED_PERMISSION_REQUEST_CODE) return;
+
+        // Check if requested permissions were granted.
+        boolean granted = (grantResults.length > 0);
+        for (int grantResult : grantResults) granted &= (grantResult == PackageManager.PERMISSION_GRANTED);
+
+        // Start bridge service if permissions are granted. If not, stop the app.
+        if (granted) startService(new Intent(this, BridgeService.class));
+        else
+        {
+            Toast.makeText(this, R.string.required_permission_needed, 3*Toast.LENGTH_LONG).show();
+            finishAndRemoveTask();
+        }
+    }
+
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Callback invoked when the activity is created.
@@ -320,133 +449,11 @@ public class BridgeMainActivity extends BindBaseActivity
         refreshUIControls();
     }
 
-    /**
-     * Callback invoked when the activity window gains or loses focus.
-     *
-     * The @c %onWindowFocusChanged() method implemented by the Sanbot SDK @c BindBaseActivity base
-     * class is called to perform initial handling of the event. Immersive mode must be re-applied
-     * after focus changes because Android may restore the navigation controls while dispatching
-     * focus to the activity.
-     *
-     * @param   hasFocus        @c true if activity window has focus
-     */
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus)
-    {
-        super.onWindowFocusChanged(hasFocus);
-        if ((hasFocus) && (screenImageVisible)) setScreenImageOverlayFlags();
-    }
-
-    /**
-     * Callback invoked when the @e Back button is pressed.
-     *
-     * This method just writes a log message. The @c %onBackPressed() method implemented by the
-     * Sanbot SDK @c BindBaseActivity base class is called to perform further handling of the event.
-     */
-    public void onBackPressed()
-    {
-        BridgeLog.info(TAG, "Back button pressed");
-        super.onBackPressed();
-    }
-
-    /**
-     * Callback invoked when a menu is created.
-     *
-     * The menu options are added to the menu. The method returns @c true to display the menu.
-     *
-     * @param   menu            menu that is created
-     *
-     * @return  the method always returns the @c true
-     */
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu)
-    {
-        getMenuInflater().inflate(R.menu.app_actions, menu);
-        return true;
-    }
-
-    /**
-     * Callback invoked when a menu option is selected.
-     *
-     * The handler method for the selected menu option is called. The method returns @c true for the
-     * handled menu options to stop default handling of the event. For other menu options the method
-     * just calls the handler implemented by the Sanbot SDK @c BindBaseActivity base class.
-     *
-     * @param   item            selected menu item
-     *
-     * @return  @c true for handled events, return value of default handler for other events
-     */
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item)
-    {
-        int itemId = item.getItemId();
-        if ((itemId == R.id.action_settings) || (itemId == R.id.action_settings_menu))
-        {
-            openSettings();
-            return true;
-        }
-        if ((itemId == R.id.action_modules) || (itemId == R.id.action_modules_menu))
-        {
-            openModules();
-            return true;
-        }
-        if (itemId == R.id.action_restart_service)
-        {
-            restartBridge();
-            return true;
-        }
-        if (itemId == R.id.action_stop_bridge)
-        {
-            stopBridge();
-            return true;
-        }
-        if (itemId == R.id.action_about)
-        {
-            showAboutDialog();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    /**
-     * Callback invoked when permissions are granted or denied.
-     *
-     * The @c %onRequestPermissionsResult() method implemented by the Sanbot SDK @c BindBaseActivity
-     * base class is called to perform initial handling of the event. If the request code is equal
-     * to @c REQUIRED_PERMISSION_REQUEST_CODE, i.e. this event was triggered by the request sent by
-     * this application, the method checks if these permissions are granted and if so starts the
-     * bridge service. If permissions are denied, the application exits.
-     *
-     * @param   requestCode     permission request code
-     * @param   permissions     list of requested permissions
-     * @param   grantResults    list of granted permissions
-     */
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults)
-    {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-
-        // If request is not for required bridge permissions no further handling is required.
-        if (requestCode != REQUIRED_PERMISSION_REQUEST_CODE) return;
-
-        // Check if requested permissions were granted.
-        boolean granted = (grantResults.length > 0);
-        for (int grantResult : grantResults) granted &= (grantResult == PackageManager.PERMISSION_GRANTED);
-
-        // Start bridge service if permissions are granted. If not, stop the app.
-        if (granted) startService(new Intent(this, BridgeService.class));
-        else
-        {
-            Toast.makeText(this, R.string.required_permission_needed, 3*Toast.LENGTH_LONG).show();
-            finishAndRemoveTask();
-        }
-    }
+    //endregion
 
     /** @} */
 
-    /***********************************************************************************************
-     * PACKAGE-PRIVATE METHODS
-     **********************************************************************************************/
+    //region *** PACKAGE-PRIVATE METHODS ***
 
     /**
      * Displays a full-screen overlay image.
@@ -536,9 +543,9 @@ public class BridgeMainActivity extends BindBaseActivity
         return (activity != null) ? activity.speechHost : null;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Opens the bridge configuration activity.
@@ -613,7 +620,7 @@ public class BridgeMainActivity extends BindBaseActivity
      * This method requests the main activity user interface thread to execute showOverlayImage()
      * and waits either for that method to return or until a timeout occurs.
      *
-     * @param   bitmap       bitmap to display
+     * @param   bitmap      bitmap to display
      *
      * @return  DataResult specifying operation result
      */
@@ -622,25 +629,21 @@ public class BridgeMainActivity extends BindBaseActivity
     {
         final CountDownLatch overlayShown = new CountDownLatch(1);
         final AtomicReference<DataResult> resultRef = new AtomicReference<>();
-        runOnUiThread(new Runnable()
+        runOnUiThread(() ->
         {
-            @Override
-            public void run()
+            try
             {
-                try
-                {
-                    resultRef.set(showOverlayImage(bitmap));
-                }
-                catch (RuntimeException e)
-                {
-                    recycleBitmap(bitmap);
-                    resultRef.set(DataResult.failure("screen image display failed",
-                        e.getClass().getSimpleName() + (StringUtils.isBlank(e.getMessage()) ? "" : ": " + e.getMessage())));
-                }
-                finally
-                {
-                    overlayShown.countDown();
-                }
+                resultRef.set(showOverlayImage(bitmap));
+            }
+            catch (RuntimeException e)
+            {
+                recycleBitmap(bitmap);
+                resultRef.set(DataResult.failure("screen image display failed",
+                    e.getClass().getSimpleName() + (StringUtils.isBlank(e.getMessage()) ? "" : ": " + e.getMessage())));
+            }
+            finally
+            {
+                overlayShown.countDown();
             }
         });
 
@@ -715,24 +718,20 @@ public class BridgeMainActivity extends BindBaseActivity
     {
         final CountDownLatch overlayHidden = new CountDownLatch(1);
         final AtomicReference<DataResult> resultRef = new AtomicReference<>();
-        runOnUiThread(new Runnable()
+        runOnUiThread(() ->
         {
-            @Override
-            public void run()
+            try
             {
-                try
-                {
-                    resultRef.set(hideScreenImageOverlay());
-                }
-                catch (RuntimeException e)
-                {
-                    resultRef.set(DataResult.failure("screen image hide failed",
-                        e.getClass().getSimpleName() + (StringUtils.isBlank(e.getMessage()) ? "" : ": " + e.getMessage())));
-                }
-                finally
-                {
-                    overlayHidden.countDown();
-                }
+                resultRef.set(hideScreenImageOverlay());
+            }
+            catch (RuntimeException e)
+            {
+                resultRef.set(DataResult.failure("screen image hide failed",
+                    e.getClass().getSimpleName() + (StringUtils.isBlank(e.getMessage()) ? "" : ": " + e.getMessage())));
+            }
+            finally
+            {
+                overlayHidden.countDown();
             }
         });
 
@@ -760,6 +759,7 @@ public class BridgeMainActivity extends BindBaseActivity
      *
      * @return  DataResult instance describing success or failure
      */
+    @NonNull
     private DataResult hideScreenImageOverlay()
     {
         boolean wasVisible = screenImageVisible;
@@ -794,14 +794,7 @@ public class BridgeMainActivity extends BindBaseActivity
 
         Button dismissButton = new Button(this);
         dismissButton.setText(R.string.screen_image_dismiss);
-        dismissButton.setOnClickListener(new View.OnClickListener()
-        {
-            @Override
-            public void onClick(View v)
-            {
-                hideScreenImage();
-            }
-        });
+        dismissButton.setOnClickListener(v -> hideScreenImage());
 
         int margin = Math.round(24.0f * getResources().getDisplayMetrics().density);
         FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(
@@ -824,13 +817,9 @@ public class BridgeMainActivity extends BindBaseActivity
         getWindowManager().addView(screenImageOverlayView, windowParams);
         screenImageOverlayView.requestFocus();
         setScreenImageOverlayFlags();
-        screenImageOverlayView.postDelayed(new Runnable()
+        screenImageOverlayView.postDelayed(() ->
         {
-            @Override
-            public void run()
-            {
-                if (screenImageVisible) setScreenImageOverlayFlags();
-            }
+            if (screenImageVisible) setScreenImageOverlayFlags();
         }, 250L);
     }
 
@@ -1066,16 +1055,12 @@ public class BridgeMainActivity extends BindBaseActivity
     {
         if ((logScrollView == null) || (logTextView == null)) return;
 
-        logScrollView.post(new Runnable()
+        logScrollView.post(() ->
         {
-            @Override
-            public void run()
-            {
-                int viewportHeight = logScrollView.getHeight() - logScrollView.getPaddingTop()
-                    - logScrollView.getPaddingBottom();
-                int scrollY = Math.max(0, logTextView.getHeight() - viewportHeight);
-                logScrollView.scrollTo(0, scrollY);
-            }
+            int viewportHeight = logScrollView.getHeight() - logScrollView.getPaddingTop()
+                - logScrollView.getPaddingBottom();
+            int scrollY = Math.max(0, logTextView.getHeight() - viewportHeight);
+            logScrollView.scrollTo(0, scrollY);
         });
     }
 
@@ -1102,16 +1087,19 @@ public class BridgeMainActivity extends BindBaseActivity
         setLogText(StringUtils.isBlank(trafficLog) ? getString(R.string.log_waiting) : trafficLog);
     }
 
+    //endregion
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //region *** CLASS UiUpdateRunnable ***
 
     /**
      * Helper class responsible for running periodic updates of user interface controls.
      */
     private final class UiUpdateRunnable implements Runnable
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Callback invoked if a scheduled task must be executed.
          *
@@ -1126,4 +1114,6 @@ public class BridgeMainActivity extends BindBaseActivity
             uiHandler.postDelayed(this, UI_REFRESH_POLL_INTERVAL_MS);
         }
     }
+
+    //endregion
 }

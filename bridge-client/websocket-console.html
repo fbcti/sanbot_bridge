@@ -580,6 +580,7 @@
         <a class="suite-link current" href="websocket-console.html">WebSocket Console</a>
         <a class="suite-link" href="rest-console.html">REST Console</a>
         <a class="suite-link" href="camera-console.html">Camera Console</a>
+        <a class="suite-link" href="audio-console.html">Audio Console</a>
         <a class="suite-link" href="dashboard-console.html">Dashboard Console</a>
         <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">Dark mode</button>
     </nav>
@@ -614,9 +615,9 @@
                     <div class="field-span-2">
                         <label for="wsUrl">Robot Target</label>
                         <select id="wsUrl">
-                            <option value="ws://10.30.12.111:8088/ws">10.30.12.111:5555</option>
-                            <option value="ws://10.30.12.112:8088/ws">10.30.12.112:5555</option>
-                            <option value="ws://10.30.12.113:8088/ws">10.30.12.113:5555</option>
+                            <option value="ws://10.30.12.111:8088/json">10.30.12.111:5555</option>
+                            <option value="ws://10.30.12.112:8088/json">10.30.12.112:5555</option>
+                            <option value="ws://10.30.12.113:8088/json">10.30.12.113:5555</option>
                         </select>
                     </div>
                     <div>
@@ -709,6 +710,7 @@
                                 <option value="command-camera-image">command:camera:picture</option>
                                 <option value="command-camera-face">command:camera:face</option>
                                 <option value="audio-volume">command:audio:volume</option>
+                                <option value="audio-mute">command:audio:mute</option>
                                 <option value="audio-play-url">command:audio:play</option>
                                 <option value="audio-record">command:audio:record</option>
                                 <option value="audio-stop">command:audio:stop</option>
@@ -781,7 +783,7 @@
                         </button>
                         <button class="template-btn" data-template="media-volume">
                             <strong>Media: Volume</strong>
-                            <span>Read the current stream volume, or omit <code>stream</code> to get all streams.</span>
+                            <span>Read the current channel volume, or omit <code>channel</code> to get all channels.</span>
                         </button>
                         <button class="template-btn" data-template="screen-image">
                             <strong>Screen: Image</strong>
@@ -948,7 +950,7 @@
         'robot-orientation-status': { id: 'req-1', type: 'info', module: 'sensor', action: 'orientation', data: {} },
         'robot-sensors-status': { id: 'req-1', type: 'info', module: 'sensor', action: 'infrared', data: {} },
         'camera-features': { id: 'req-1', type: 'info', module: 'camera', action: 'features', data: { camera: 'head' } },
-        'media-volume': { id: 'req-1', type: 'info', module: 'audio', action: 'volume', data: { stream: 'music' } },
+        'media-volume': { id: 'req-1', type: 'info', module: 'audio', action: 'volume', data: { channel: 'music' } },
         'speech-features': { id: 'req-1', type: 'info', module: 'speech', action: 'features', data: {} },
         'speech-status': { id: 'req-1', type: 'info', module: 'speech', action: 'status', data: {} },
         'battery-status': { id: 'req-1', type: 'info', module: 'battery', action: 'status', data: {} },
@@ -983,7 +985,8 @@
         'command-camera-snapshot': { id: 'req-1', type: 'command', module: 'camera', action: 'snapshot', data: { camera: 'head' } },
         'command-camera-image': { id: 'req-1', type: 'command', module: 'camera', action: 'picture', data: { camera: 'head' } },
         'command-camera-face': { id: 'req-1', type: 'command', module: 'camera', action: 'face', data: { index: 0 } },
-        'audio-volume': { id: 'req-1', type: 'command', module: 'audio', action: 'volume', data: { stream: 'music', volume: 50 } },
+        'audio-volume': { id: 'req-1', type: 'command', module: 'audio', action: 'volume', data: { 'music': 50, 'tts': 81 } },
+        'audio-mute': { id: 'req-1', type: 'command', module: 'audio', action: 'mute', data: { 'music': true, 'tts': false } },
         'audio-play-url': { id: 'req-1', type: 'command', module: 'audio', action: 'play', data: { url: 'http://10.30.12.203:8099/test.wav' } },
         'audio-record': { id: 'req-1', type: 'command', module: 'audio', action: 'record', data: { duration: 60, save: true } },
         'audio-stop': { id: 'req-1', type: 'command', module: 'audio', action: 'stop', data: {} },

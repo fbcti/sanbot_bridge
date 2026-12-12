@@ -23,15 +23,20 @@ import java.util.Map;
  * metadata, camera availability checks, and the last reported error so higher-level bridge code
  * can interact with different camera managers through a single API.
  *
- * @version     1.0.001
- * @date        7 Sep 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public interface BridgeCameraManager
 {
     /**
      * Initializes the camera manager.
+     *
+     * Implementations of this interface must implement this method to initialize camera settings.
      *
      * @param   context         Android application context
      * @param   args            additional initialization arguments
@@ -40,16 +45,22 @@ public interface BridgeCameraManager
 
     /**
      * Shuts down the camera manager.
+     *
+     * Camera-specific implementations of this interface must implement this method.
      */
     void shutdown();
 
     /**
      * Resets the camera manager.
+     *
+     * Camera-specific implementations of this interface must implement this method.
      */
     DataResult reset();
 
     /**
      * Starts streaming live video.
+     *
+     * Camera-specific implementations of this interface must implement this method.
      *
      * @param   captureParams   optional frame capture parameters
      *
@@ -60,17 +71,23 @@ public interface BridgeCameraManager
     /**
      * Retrieves the most recently buffered frame from the video frame buffer.
      *
+     * Camera-specific implementations of this interface must implement this method.
+     *
      * @return  latest video frame as @e MJPEG image, or @c null if frame is not available
      */
     Image getVideoFrame();
 
     /**
      * Unregisters a video capture client from the live stream.
+     *
+     * Camera-specific implementations of this interface must implement this method.
      */
     void releaseVideoStream();
 
     /**
      * Captures a snapshot image.
+     *
+     * Camera-specific implementations of this interface must implement this method.
      *
      * @param   captureParams   optional frame capture parameters
      *
@@ -81,6 +98,8 @@ public interface BridgeCameraManager
     /**
      * Captures a still image.
      *
+     * Camera-specific implementations of this interface must implement this method.
+     *
      * @param   captureParams   optional frame capture parameters
      *
      * @return  @c image instance success, or @c null if no image frame was captured
@@ -90,7 +109,9 @@ public interface BridgeCameraManager
     /**
      * Retrieves the latest face image from the image buffer.
      *
-     * @param   lifo        last in-first out index of face capture to retrieve
+     * Camera-specific implementations of this interface must implement this method.
+     *
+     * @param   lifo            last in-first out index of face capture to retrieve
      *
      * @return  lastest image from buffer, or @c null if image is not available
      */
@@ -99,12 +120,16 @@ public interface BridgeCameraManager
     /**
      * Builds a data map containing current camera manager status data.
      *
+     * Camera-specific implementations of this interface must implement this method.
+     *
      * @return  Java @c Map instance containing status data
      */
     Map<String, Object> buildStatusData();
 
     /**
      * Builds a data map containing camera feature data.
+     *
+     * Camera-specific implementations of this interface must implement this method.
      *
      * @return  Java @c Map instance containing feature data
      */
@@ -113,6 +138,8 @@ public interface BridgeCameraManager
     /**
      * Returns @c true if camera is available.
      *
+     * Camera-specific implementations of this interface must implement this method.
+     *
      * @return  @c true if camera is available, @c false if camera is not available
      */
     boolean isCameraAvailable();
@@ -120,12 +147,16 @@ public interface BridgeCameraManager
     /**
      * Returns the last reported error.
      *
+     * Camera-specific implementations of this interface must implement this method.
+     *
      * @return  DataResult instance containing last reported error.
      */
     DataResult getError();
 
+    //region *** ENUMERATOR CameraStatus ***
+
     /**
-     * Enumerator defining camera device statuses.
+     * Enumerates camera device statuses.
      */
     enum CameraStatus
     {
@@ -136,4 +167,6 @@ public interface BridgeCameraManager
         STOPPED,                    ///< Camera device has been shut down.
         ERROR                       ///< Camera device is in error state.
     }
+
+    //endregion
 }

@@ -739,6 +739,7 @@ window.SANBOT_DEMO_CONFIG = {
         <a class="suite-link" href="websocket-console.html">WebSocket Console</a>
         <a class="suite-link" href="rest-console.html">REST Console</a>
         <a class="suite-link" href="camera-console.html">Camera Console</a>
+        <a class="suite-link" href="audio-console.html">Audio Console</a>
         <a class="suite-link current" href="dashboard-console.html">Dashboard Console</a>
         <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">Dark mode</button>
     </nav>
@@ -785,7 +786,7 @@ window.SANBOT_DEMO_CONFIG = {
 </div>
 
 <script>
-    const HARD_CODED_WEBSOCKET_URL = `ws://${SANBOT_BRIDGE_IP_ADDRESS}:8088/ws`;
+    const HARD_CODED_WEBSOCKET_URL = `ws://${SANBOT_BRIDGE_IP_ADDRESS}:8088/json`;
     const HARD_CODED_API_KEY = SANBOT_BRIDGE_API_KEY;
     const BUTTONS_PER_ROW = 6;
 

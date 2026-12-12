@@ -25,26 +25,29 @@ import java.util.Map;
  * Conversion methods return caller-supplied fallback values when the input is missing, @c null, the
  * wrong JSON shape, or cannot be parsed as the requested type.
  *
- * @version     1.0.001
- * @date        21 Jul 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
+ * @since       1.0.001
+ * @changelog
+ * - code refactor (1.1.001)
  */
 public class JsonUtils
 {
     /** Instance of class for serializing/deserializing Json objects. */
     private static final Gson gson = new Gson();
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    // *** CONSTRUCTORS ***
 
-    /** Private constructor preventing utility class instantiation. */
+    /**
+     * Private constructor preventing utility class instantiation.
+     */
     private JsonUtils() {}
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * Parses a string representing a JSON element into Java object type.
@@ -255,9 +258,9 @@ public class JsonUtils
     /**
      * Creates a JSON object from a Java @c Map instance
      *
-     * @param       map         Java @c Map instance from which to create JSON object
+     * @param   map             Java @c Map instance from which to create JSON object
      *
-     * @return      JSON object
+     * @return  JSON object
      *
      * The JSON object will be empty if the map could not be converted
      */
@@ -377,7 +380,6 @@ public class JsonUtils
      *
      * @return  integer value, or fallback value
      */
-    @Nullable
     public static int getInteger(JsonObject jsonObject, String key, int value)
     {
         Integer i = toInteger(getElement(jsonObject, key), null);
@@ -407,7 +409,6 @@ public class JsonUtils
      *
      * @return  boolean value, or fallback value
      */
-    @Nullable
     public static boolean getBoolean(JsonObject jsonObject, String key, boolean value)
     {
         Boolean b = toBoolean(getElement(jsonObject, key), null);
@@ -444,7 +445,7 @@ public class JsonUtils
      * Parses a string as a JSON object.
      *
      * @param   str             string value to parse
-     * @param   value           fallback value returned when parsing fails or value is not an object
+     * @param   value           fallback value returned if parsing fails or value is not an object
      *
      * @return  @c Gson @c JsonObject
      */
@@ -497,9 +498,9 @@ public class JsonUtils
         return jsonElement;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Parses a string as any JSON value.
@@ -522,4 +523,6 @@ public class JsonUtils
             return null;
         }
     }
+
+    //endregion
 }

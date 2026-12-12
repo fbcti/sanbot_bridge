@@ -28,6 +28,7 @@ import com.fbcti.sanbot.bridge.robot.camera.AndroidCameraManager;
 import com.fbcti.sanbot.bridge.robot.mapping.SanbotMappings;
 import com.fbcti.sanbot.bridge.robot.camera.OrbbecCameraManager;
 import com.fbcti.sanbot.bridge.robot.camera.SanbotCameraManager;
+import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidCameraUnit;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidSystemUnit;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidTtsUnit;
@@ -99,24 +100,23 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the bridge application, creates and initialized the HTTP server, keeps the main activity window
  * visible, and owns the traffic log.
  *
- * @version     1.0.007
- * @date        17 Nov 2026
+ * @version     1.1.001
+ * @date        11 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: OpenAPI data request is now handled drectly by RestTransport class (1.1.007)
- * - NEW: added ExternalModulesUnit for managing external modules (1.1.007)
- * - NEW: replaced @e script functionality by generic @e external module functionality (1.0.006)
- * - CHANGE: Zigbee functionality moved to SanbotZigbeeUnit (1.0.003)
+ * - code refactor (1.1.001)
+ * - check if speech recognition is enabled before executing speech commands (1.0.008)
+ * - OpenAPI data request is now handled d9rectly by RestTransport class (1.0.007)
+ * - added ExternalModulesUnit for managing external modules (1.0.007)
+ * - replaced @e script functionality by generic @e external module functionality (1.0.006)
+ * - Zigbee functionality moved to SanbotZigbeeUnit (1.0.003)
  */
 public class BridgeService extends BindBaseService
 {
     /** Source label for system log messages. */
     private static final String TAG = "BridgeService";
-
-    /** Path used for WebSocket upgrade requests. */
-    private static final String WEBSOCKET_PATH = "/ws";
 
     /**
      * Maximum number of log lines to keep in memory.
@@ -306,6 +306,8 @@ public class BridgeService extends BindBaseService
     /** Executor for scheduled tasks. */
     private ScheduledExecutorService monitorExecutor;
 
+    //region *** PUBLIC METHODS ***
+
     /**
      * @name    Service Event Handlers
      *
@@ -430,17 +432,20 @@ public class BridgeService extends BindBaseService
         {
             final Context context = getApplicationContext();
             BridgeLog.info(TAG, "Bridge background service restart scheduled");
-            new Handler(Looper.getMainLooper()).postDelayed(new Runnable()
-            {
-                @Override
-                public void run()
-                {
-                    BridgeLog.info(TAG, "Restarting bridge background service");
-                    context.startService(new Intent(context, BridgeService.class));
-                }
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                BridgeLog.info(TAG, "Restarting bridge background service");
+                context.startService(new Intent(context, BridgeService.class));
             }, SERVICE_RESTART_DELAY_MS);
         }
     }
+
+    /**
+     * @}
+     */
+
+    //endregion
+
+    //region *** PROTECTED METHODS ***
 
     /**
      * Called when the bridge service is successfully bound to Sanbot SDK.
@@ -461,11 +466,12 @@ public class BridgeService extends BindBaseService
         activateRobotRuntime();
     }
 
-    /** @} */
+    //endregion
+
+    //region *** PACKAGE-PRIVATE METHODS ***
 
     /**
-     * @name Bridge Request Handlers
-     *
+     * @name    Bridge Request Handlers
      * Most bridge requests are handled by one of the BridgeUnit classes, but a number of generic
      * requests are handled by the bridge service itself. All of them return a Sanbot @c DataResult
      * instance that contains a numerical error code (1 on success, negative value on failure), a
@@ -648,6 +654,9 @@ public class BridgeService extends BindBaseService
      */
     synchronized DataResult speechDoWakeup(String languageType)
     {
+        // Return error response if speech recognition is not enabled.
+        if (config.getEnableAsr() == false) return DataResult.notavailable("Speech recognition is not enabled");
+
         if (BuildConfig.EMULATOR_MODE) return DataResult.emulated();
 
         BridgeSpeechHost speechHost = getSpeechHost();
@@ -670,6 +679,9 @@ public class BridgeService extends BindBaseService
      */
     synchronized DataResult speechDoSleep()
     {
+        // Return error response if speech recognition is not enabled.
+        if (config.getEnableAsr() == false) return DataResult.notavailable("Speech recognition is not enabled");
+
         if (BuildConfig.EMULATOR_MODE) return DataResult.emulated();
 
         BridgeSpeechHost speechHost = getSpeechHost();
@@ -729,7 +741,7 @@ public class BridgeService extends BindBaseService
      *
      * All motion is stopped and the head and arms are reset to the default positions, all
      * LEDs and the head light are switched off, the default emotion is set, text-to-speech is
-     * stopped, speech recognision is stopped, and audio playback and/or recording is stopped.
+     * stopped, speech recognition is stopped, and audio playback and/or recording is stopped.
      *
      * @return  DataResult instance containing operation result
      */
@@ -753,7 +765,7 @@ public class BridgeService extends BindBaseService
         result = getBridgeTtsUnit().stopSpeaking();
         if (result.isFailure()) return result;
 
-        // Stop speech recognsition.
+        // Stop speech recognition.
         result = speechDoSleep();
         if (result.isFailure()) return result;
 
@@ -779,152 +791,6 @@ public class BridgeService extends BindBaseService
     }
 
     /** @} */
-
-    /**
-     * @name Data Builders
-     * @{
-     */
-
-    /**
-     * Builds a data map containing status data of selected bridge units.
-     *
-     * The status of a unit is included in the data map only if it is included in the specified
-     * list.
-     *
-     * @param   units           list of units for which to include data
-     *
-     * @return  Java @c Map instance containing status data
-     */
-    @NonNull
-    private Map<String, Object> buildStatusData(@NonNull List<String> units)
-    {
-        Map<String, Object> data = MapUtils.createMap();
-        if (units.contains("bridge")) data.put("bridgeUnit", buildBridgeStatusData());
-        if (units.contains("system")) data.put("systemUnit", buildSystemStatusData());
-        if (units.contains("motion")) data.put("motionUnit", getSanbotMotionUnit().buildStatusData());
-        if (units.contains("led")) data.put("ledUnit", getSanbotLedUnit().buildStatusData());
-        if (units.contains("face")) data.put("faceUnit", getSanbotFaceUnit().buildStatusData());
-        if (units.contains("sensor")) data.put("sensorUnit", getSanbotSensorUnit().buildStatusData());
-        if (units.contains("camera"))
-        {
-            Map<String, Object> cameraData = new LinkedHashMap<>();
-            cameraData.put("android", getAndroidCameraUnit().buildStatusData());
-            cameraData.put("orbbec", getOrbbecCameraUnit().buildStatusData());
-            cameraData.put("sanbot", getSanbotCameraUnit().buildStatusData());
-            data.put("cameraUnit", cameraData);
-        }
-        if (units.contains("audio")) data.put("audioUnit", getBridgeAudioUnit().buildStatusData());
-        if (units.contains("tts")) data.put("ttsUnitStatus", getBridgeTtsUnit().buildStatusData());
-        if (units.contains("asr")) data.put("asrUnitStatus", getSanbotAsrUnit().buildStatusData());
-        if (units.contains("zigbee")) data.put("zigbeeUnitStatus", getSanbotZigbeeUnit().buildStatusData());
-        if (units.contains("external")) data.put("externalModulesUnitStatus", getExternalModulesUnit().buildStatusData());
-        return data;
-    }
-
-    /**
-     * Builds a data map containing bridge status data.
-     *
-     * @return  Java @c Map instance containing status data
-     */
-    @NonNull
-    private Map<String, Object> buildBridgeStatusData()
-    {
-        Map<String, Object> data = MapUtils.createMap();
-
-        // Add application status data.
-        data.put("appName", getString(R.string.title_bridge));
-        data.put("appId", BuildConfig.APPLICATION_ID);
-        data.put("appStatus", bridgeStatus);
-        data.put("robotName", config.getRobotName());
-        String appMode = (BuildConfig.EMULATOR_MODE == false) ? "robot" : "emulator";
-        if (BuildConfig.DEBUG) appMode += ",debug";
-        data.put("appMode", appMode);
-        data.put("appVersion", BuildConfig.VERSION_NAME);
-
-        // Add robot status data,
-        data.put("robotDeviceId", getDeviceId().getData());
-        data.put("robotServiceVersion", getMainServiceVersion().getData());
-        data.put("robotSdkName", com.sanbot.opensdk.BuildConfig.APPLICATION_ID);
-        data.put("robotSdkVersion", com.sanbot.opensdk.BuildConfig.SDK_VERSION);
-
-        // Add network status data,
-        String ipAddress = getLocalIpAddress();
-        int ipPort = config.getHttpPort();
-        data.put("ipAddress", ipAddress);
-        data.put("ipPort", ipPort);
-        data.put("restUrl", "http://" + ipAddress + ":" + ipPort + "/v1");
-        data.put("webSocketUrl", "ws://" + ipAddress + ":" + ipPort + WEBSOCKET_PATH);
-        data.put("webSocketSession", webSocketTransport.getConnectedSessionCount());
-        data.put("configFile", config.getConfigFilePath());
-
-        return data;
-    }
-
-    /**
-     * Builds a data map containing system status data.
-     *
-     * @return  Java @c Map instance containing status data
-     */
-    @NonNull
-    private Map<String, Object> buildSystemStatusData()
-    {
-        Map<String, Object> data = MapUtils.createMap();
-        data.put("hardwareManager", hardwareManager != null);
-        data.put("systemManager", systemManager != null);
-
-        // Add home alarm detection status.
-        data.put("homeAlarmDetection", config.getEnableAlarmDetection());
-
-        // Add battery status data,
-        data.putAll(buildBatteryStatusData());
-
-        return data;
-    }
-
-    /**
-     * Builds a data map containing battery status data.
-     *
-     * @return  Java @c Map instance containing status data
-     */
-    @NonNull
-    private Map<String, Object> buildBatteryStatusData()
-    {
-        Map<String, Object> data = MapUtils.createMap();
-        Object batteryStatus = JsonUtils.parseObject(getBatteryStatus().getData());
-        Object batteryLevel = JsonUtils.parseObject(getBatteryLevel().getData());
-        if (batteryStatus != null) data.put("batteryStatus", batteryStatus);
-        if (batteryLevel != null) data.put("batteryLevel", batteryLevel);
-        return data;
-    }
-
-    /**
-     * Returns the speech features.
-     *
-     * The text-to-speech and speech recognition features are retrieved from the active TTS and ASR
-     * units and combined into a single data map.
-     *
-     * @return  Java @c Map instance containing speech feature data
-     */
-    DataResult buildSpeechFeatureData()
-    {
-        Map<String, Object> data = MapUtils.createMap();
-
-        // Add text-to-speech features.
-        Object ttsFeatures = JsonUtils.parseObject(getBridgeTtsUnit().getFeatures().getData());
-        if (ttsFeatures != null) data.put("tts", ttsFeatures);
-
-        // Add speech recognition features.
-        Object asrFeatures = JsonUtils.parseObject(getSanbotAsrUnit().getFeatures().getData());
-        if (asrFeatures != null) data.put("asr", asrFeatures);
-
-        return DataResult.success(data);
-    }
-
-    /** @} */
-
-    /***********************************************************************************************
-     * PACKAGE-PRIVATE METHODS
-     **********************************************************************************************/
 
     /**
      * Restarts the bridge service.
@@ -978,7 +844,7 @@ public class BridgeService extends BindBaseService
      * If the main activity is to remain visible the service will bring it back to the foreground if
      * it is covered by another window.
      *
-     * @param   keepVisible     if @c true, the main activity is to remain visible
+     * @param   keepVisible if @c true, the main activity is to remain visible
      */
     synchronized void setKeepActivityVisible(boolean keepVisible)
     {
@@ -1238,7 +1104,7 @@ public class BridgeService extends BindBaseService
     synchronized ExternalModulesUnit getExternalModulesUnit()
     {
         if (externalModulesUnit == null) externalModulesUnit =
-            new ExternalModulesUnit(getApplicationContext(), bridgeEventHost, new BridgeHost());
+            new ExternalModulesUnit(getApplicationContext(), bridgeEventHost, new Host());
         return externalModulesUnit;
     }
 
@@ -1248,7 +1114,7 @@ public class BridgeService extends BindBaseService
      * This method returns a string that specifies if the bridge service is active or inactive, and
      * if active specifies the IP address and port that accepts client connections.
      *
-     * @param   context         current Android context
+     * @param   context     current Android context
      *
      * @return  string representing bridge status
      */
@@ -1298,11 +1164,155 @@ public class BridgeService extends BindBaseService
     {
         return instance;
     }
+    
+    //endregion
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //region *** PRIVATE METHODS ***
 
+    /**
+     * @name    Data Builders
+     * @{
+     */
+
+    /**
+     * Builds a data map containing status data of selected bridge units.
+     *
+     * The status of a unit is included in the data map only if it is included in the specified
+     * list.
+     *
+     * @param   units           list of units for which to include data
+     *
+     * @return  Java @c Map instance containing status data
+     */
+    @NonNull
+    private Map<String, Object> buildStatusData(@NonNull List<String> units)
+    {
+        Map<String, Object> data = MapUtils.createMap();
+        if (units.contains("bridge")) data.put("bridgeUnit", buildBridgeStatusData());
+        if (units.contains("system")) data.put("systemUnit", buildSystemStatusData());
+        if (units.contains("motion")) data.put("motionUnit", getSanbotMotionUnit().buildStatusData());
+        if (units.contains("led")) data.put("ledUnit", getSanbotLedUnit().buildStatusData());
+        if (units.contains("face")) data.put("faceUnit", getSanbotFaceUnit().buildStatusData());
+        if (units.contains("sensor")) data.put("sensorUnit", getSanbotSensorUnit().buildStatusData());
+        if (units.contains("camera"))
+        {
+            Map<String, Object> cameraData = new LinkedHashMap<>();
+            cameraData.put("android", getAndroidCameraUnit().buildStatusData());
+            cameraData.put("orbbec", getOrbbecCameraUnit().buildStatusData());
+            cameraData.put("sanbot", getSanbotCameraUnit().buildStatusData());
+            data.put("cameraUnit", cameraData);
+        }
+        if (units.contains("audio")) data.put("audioUnit", getBridgeAudioUnit().buildStatusData());
+        if (units.contains("tts")) data.put("ttsUnitStatus", getBridgeTtsUnit().buildStatusData());
+        if (units.contains("asr")) data.put("asrUnitStatus", getSanbotAsrUnit().buildStatusData());
+        if (units.contains("zigbee")) data.put("zigbeeUnitStatus", getSanbotZigbeeUnit().buildStatusData());
+        if (units.contains("external")) data.put("externalModulesUnitStatus", getExternalModulesUnit().buildStatusData());
+        return data;
+    }
+
+    /**
+     * Builds a data map containing bridge status data.
+     *
+     * @return  Java @c Map instance containing status data
+     */
+    @NonNull
+    private Map<String, Object> buildBridgeStatusData()
+    {
+        Map<String, Object> data = MapUtils.createMap();
+
+        // Add application status data.
+        data.put("appName", getString(R.string.title_bridge));
+        data.put("appId", BuildConfig.APPLICATION_ID);
+        data.put("appStatus", bridgeStatus);
+        data.put("robotName", config.getRobotName());
+        String appMode = (BuildConfig.EMULATOR_MODE == false) ? "robot" : "emulator";
+        if (BuildConfig.DEBUG) appMode += ",debug";
+        data.put("appMode", appMode);
+        data.put("appVersion", BuildConfig.VERSION_NAME);
+
+        // Add robot status data,
+        data.put("robotDeviceId", getDeviceId().getData());
+        data.put("robotServiceVersion", getMainServiceVersion().getData());
+        data.put("robotSdkName", com.sanbot.opensdk.BuildConfig.APPLICATION_ID);
+        data.put("robotSdkVersion", com.sanbot.opensdk.BuildConfig.SDK_VERSION);
+
+        // Add network status data,
+        String ipAddress = getLocalIpAddress();
+        int ipPort = config.getHttpPort();
+        data.put("ipAddress", ipAddress);
+        data.put("ipPort", ipPort);
+        data.put("restUrl", "http://" + ipAddress + ":" + ipPort + "/v1");
+        data.put("webSocketUrl", "ws://" + ipAddress + ":" + ipPort + WebSocketTransport.WS_CONTROL_PATH);
+        data.put("webSocketSession", webSocketTransport.getConnectedControlSessionCount());
+        data.put("configFile", config.getConfigFilePath());
+
+        return data;
+    }
+
+    /**
+     * Builds a data map containing system status data.
+     *
+     * @return  Java @c Map instance containing status data
+     */
+    @NonNull
+    private Map<String, Object> buildSystemStatusData()
+    {
+        Map<String, Object> data = MapUtils.createMap();
+        data.put("hardwareManager", hardwareManager != null);
+        data.put("systemManager", systemManager != null);
+
+        // Add home alarm detection status.
+        data.put("homeAlarmDetection", config.getEnableAlarmDetection());
+
+        // Add battery status data,
+        data.putAll(buildBatteryStatusData());
+
+        return data;
+    }
+
+    /**
+     * Builds a data map containing battery status data.
+     *
+     * @return  Java @c Map instance containing status data
+     */
+    @NonNull
+    private Map<String, Object> buildBatteryStatusData()
+    {
+        Map<String, Object> data = MapUtils.createMap();
+        Object batteryStatus = JsonUtils.parseObject(getBatteryStatus().getData());
+        Object batteryLevel = JsonUtils.parseObject(getBatteryLevel().getData());
+        if (batteryStatus != null) data.put("batteryStatus", batteryStatus);
+        if (batteryLevel != null) data.put("batteryLevel", batteryLevel);
+        return data;
+    }
+
+    /**
+     * Returns the speech features.
+     *
+     * The text-to-speech and speech recognition features are retrieved from the active TTS and ASR
+     * units and combined into a single data map.
+     *
+     * @return  Java @c Map instance containing speech feature data
+     */
+    DataResult buildSpeechFeatureData()
+    {
+        Map<String, Object> data = MapUtils.createMap();
+
+        // Add text-to-speech features.
+        Object ttsFeatures = JsonUtils.parseObject(getBridgeTtsUnit().getFeatures().getData());
+        if (ttsFeatures != null) data.put("tts", ttsFeatures);
+
+        // Add speech recognition features.
+        Object asrFeatures = JsonUtils.parseObject(getSanbotAsrUnit().getFeatures().getData());
+        if (asrFeatures != null) data.put("asr", asrFeatures);
+
+        return DataResult.success(data);
+    }
+
+     /**
+     * @}
+     */
+     
     /**
      * Activates the service running in true robot mode.
      *
@@ -1578,17 +1588,17 @@ public class BridgeService extends BindBaseService
      * method implemented by the BridgeMainActicity class is called repeatedly until it either
      * returns a non-@c null value or the timeout is expired.
      *
-     * @param   timeoutMs       maximum time to wait for main activity to become available
+     * @param   timeout         maximum time to wait for main activity to become available
      *
      * @return  BridgeMainActivity instance, or @c null if not available after timeout expires
      */
-    private BridgeMainActivity waitForMainActivityHost(long timeoutMs)
+    private BridgeMainActivity waitForMainActivityHost(long timeout)
     {
         // Return activity if already available.
         if (Looper.myLooper() == Looper.getMainLooper()) return BridgeMainActivity.getActiveActivity();
 
         // Wait for activity to become available.
-        long deadline = System.currentTimeMillis() + timeoutMs;
+        long deadline = System.currentTimeMillis() + timeout;
         while (running.get() && (System.currentTimeMillis() < deadline))
         {
             BridgeMainActivity activity = BridgeMainActivity.getActiveActivity();
@@ -1611,7 +1621,6 @@ public class BridgeService extends BindBaseService
      *
      * This covers startup ordering where the activity has resumed before the service has completed
      * Sanbot SDK binding and become available through @c getInstance().
-     *
      */
     private synchronized void adoptActiveMainActivity()
     {
@@ -1631,15 +1640,15 @@ public class BridgeService extends BindBaseService
      * BridgeMainActicity class is called repeatedly until it either returns a non-@c null value or
      * the timeout is expired.
      *
-     * @param   timeoutMs       maximum time to wait for speech host to become available
+     * @param   timeout         maximum time to wait for speech host to become available
      *
      * @return  BridgeSpeechHost instance, or @c null if not available after timeout expires
      */
-    private BridgeSpeechHost waitForSpeechHost(long timeoutMs)
+    private BridgeSpeechHost waitForSpeechHost(long timeout)
     {
         if (Looper.myLooper() == Looper.getMainLooper()) return BridgeMainActivity.getSpeechHost();
 
-        long deadline = System.currentTimeMillis() + timeoutMs;
+        long deadline = System.currentTimeMillis() + timeout;
         while (running.get() && (System.currentTimeMillis() < deadline))
         {
             BridgeSpeechHost speechHost = BridgeMainActivity.getSpeechHost();
@@ -1662,12 +1671,12 @@ public class BridgeService extends BindBaseService
      *
      * @param   httpPort        HTTP listener port
      *
-     * @return  new HttpServer instance
+     * @return  HttpServer instance representing HTTP server
      */
     @NonNull
     private synchronized HttpServer createHttpServer(int httpPort)
     {
-        return new HttpServer(config.getRobotName(), httpPort, restTransport, webSocketTransport, WEBSOCKET_PATH, httpServerHost);
+        return new HttpServer(config.getRobotName(), httpPort, restTransport, webSocketTransport, httpServerHost);
     }
 
     /**
@@ -1684,7 +1693,6 @@ public class BridgeService extends BindBaseService
 
     /**
      * Starts the HTTP server if it is not already active.
-     *
      */
     private synchronized void ensureHttpServer()
     {
@@ -1754,6 +1762,7 @@ public class BridgeService extends BindBaseService
      *
      * @return  Sanbot SDK @c SpeechManager instance, or @c null if not needed or unavailable
      */
+    @Nullable
     private Object getSanbotSpeechManager()
     {
         if (BuildConfig.EMULATOR_MODE) return null;
@@ -1879,7 +1888,7 @@ public class BridgeService extends BindBaseService
      * The @p args parameter represents a list of key-value pairs, each pair specifying the name and
      * the value of a Sanbot SDK function parameter.
      */
-    private void logCall(String func, Object... args)
+    private void logCall(String func, @NonNull Object... args)
     {
         String kvp = "";
         List<String> kvpList = new ArrayList<>();
@@ -1924,15 +1933,15 @@ public class BridgeService extends BindBaseService
     }
 
     /**
-     * Checks if the specified API key is valid.
+     * Checks if the specified API authorization key is valid.
      *
-     * The specified API key is compared to the API key in the bridge settings.
+     * The specified API authorization key is compared to the key in the bridge settings.
      *
-     * @param   apiKey          API key to check
+     * @param   apiKey          API authorization key to check
      *
-     * @return  @c true if API key is valid, @c false if invalid
+     * @return  @c true if API authorization key is valid, @c false if invalid
      */
-    private boolean isApiKeyValid(String apiKey)
+    private boolean validateApiKey(String apiKey)
     {
         return ((apiKey != null) && (config.getApiKey().equals(apiKey.trim())));
     }
@@ -1991,9 +2000,9 @@ public class BridgeService extends BindBaseService
      * Sets a system parameter.
      *
      * @param   key             name of parameter to set
-     * @param   value           value of paremeter to set
+     * @param   value           value of parameter to set
      *
-     * @return  @c true if parameter was set, or @c falee on failure
+     * @return  @c true if parameter was set, or @c false on failure
      */
     private boolean setSystemParam(String key, String value)
     {
@@ -2010,9 +2019,9 @@ public class BridgeService extends BindBaseService
         }
     }
 
-    /***********************************************************************************************
-     * CLASSES / ENUMERATORS / INTERFACES
-     **********************************************************************************************/
+    //endregion
+
+    //region *** CLASS ConnectivityEventListener ***
 
     /**
      * Implements network connectivity event handlers.
@@ -2021,6 +2030,10 @@ public class BridgeService extends BindBaseService
      */
     private final class ConnectivityEventListener extends BroadcastReceiver
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+        
         /**
          * Called when network connection status change event is received.
          *
@@ -2040,6 +2053,10 @@ public class BridgeService extends BindBaseService
         }
     }
 
+    //endregion
+    
+    //region *** CLASS HomeAlarmEventListener ***
+    
     /**
      * Implements home alarm event handlers.
      *
@@ -2047,6 +2064,10 @@ public class BridgeService extends BindBaseService
      */
     private final class HomeAlarmEventListener implements IDarlingListener
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+        
         /**
          * Called when a home alarm is received.
          *
@@ -2064,6 +2085,10 @@ public class BridgeService extends BindBaseService
         }
     }
 
+    //endregion
+    
+    //region *** CLASS DisabledHomeAlarmEventListener ***
+    
     /**
      * Implements no-op home alarm event handlers.
      *
@@ -2073,7 +2098,10 @@ public class BridgeService extends BindBaseService
      */
     private static final class DisabledHomeAlarmEventListener implements IDarlingListener
     {
-        @Override
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+        
         /**
          * Called when a home alarm is received.
          *
@@ -2083,9 +2111,14 @@ public class BridgeService extends BindBaseService
          *
          * The numerical @p type parameter is converted to a human-readable type name.
          */
+        @Override
         public void onAlarm(int type) {}
     }
 
+    //endregion
+    
+    //region *** CLASS HttpServerHost ***
+    
     /**
      * Implements callback methods invoked by HttpServer instance.
      *
@@ -2094,6 +2127,10 @@ public class BridgeService extends BindBaseService
      */
     private final class HttpServerHost implements HttpServer.Host
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called when the HTTP server is starting.
          *
@@ -2111,16 +2148,16 @@ public class BridgeService extends BindBaseService
          * This method just copies the bridge IP address to a member variable and updates the bridge
          * status.
          *
-         * @param   port            HTTP listener port
-         * @param   webSocketPath   path used for WebSocket upgrade requests
+         * @param   port    HTTP listener port
+         * @param   path    path used for WebSocket upgrade requests
          */
         @Override
-        public void onServerListening(int port, String webSocketPath)
+        public void onServerListening(int port, String path)
         {
             bridgeIpAddress = getLocalIpAddress();
             bridgeIpPort = port;
             bridgeStatus = "listening";
-            BridgeLog.info(TAG, "Bridge server listening on ws://" + bridgeIpAddress + ":" + bridgeIpPort + webSocketPath);
+            BridgeLog.info(TAG, "Bridge server listening on ws://" + bridgeIpAddress + ":" + bridgeIpPort + path);
         }
 
         /**
@@ -2152,6 +2189,10 @@ public class BridgeService extends BindBaseService
         }
     }
 
+    //endregion
+    
+    //region *** CLASS AndroidScreenHost ***
+    
     /**
      * Implements callback methods invoked by AndroidSystemUnit instance.
      *
@@ -2160,6 +2201,10 @@ public class BridgeService extends BindBaseService
      */
     private final class AndroidScreenHost implements AndroidSystemUnit.ScreenHost
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Displays a full-screen overlay image.
          *
@@ -2193,11 +2238,19 @@ public class BridgeService extends BindBaseService
         }
     }
 
+    //endregion
+    
+    //region *** CLASS EventHost ***
+    
     /**
      * Implements callback methods for publishing bridge events.
      */
     private final class EventHost implements BridgeEventHost
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called to broadcast a bridge unit event to all WebSocket clients.
          *
@@ -2211,14 +2264,22 @@ public class BridgeService extends BindBaseService
         }
     }
 
+    //endregion
+    
+    //region *** CLASS RestTransportHost ***
+    
     /**
      * Implements callback methods invoked by RestTransport class.
      *
-     * This class implements methods that are called by the RestTransport class to requests to the
-     * bridge request handler.
+     * This class implements methods that are called by the RestTransport class to handle text
+     * messages and binary data received from a client.
      */
     private final class RestTransportHost implements BridgeTransport.Host
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if a bridge request is received.
          *
@@ -2229,13 +2290,13 @@ public class BridgeService extends BindBaseService
          * @return  JsonResponse instance containing response data
          */
         @Override
-        public JsonResponse routeBridgeRequest(BridgeRequest request)
+        public JsonResponse bridgeRequest(BridgeRequest request)
         {
-            return BridgeService.this.routeBridgeRequest(request);
+            return routeBridgeRequest(request);
         }
 
         /**
-         * Routes a media request.
+         * Called if a media request is received.
          *
          * The routeMediaRequest() method is called to forward the request to the request handler.
          *
@@ -2244,24 +2305,24 @@ public class BridgeService extends BindBaseService
          * @return  MediaResponse instance containing response data
          */
         @Override
-        public MediaResponse routeMediaRequest(BridgeRequest request)
+        public MediaResponse mediaRequest(BridgeRequest request)
         {
-            return BridgeService.this.routeMediaRequest(request);
+            return routeMediaRequest(request);
         }
 
         /**
-         * Handles a audio or video stream request.
+         * Called if a stream request is received.
          *
-         * The request is forwarded to the Sanbot media unit.
+         * Only video streams are supported. The request is forwarded to the camera unit.
          *
-         * @param   outputStream    stream to write audio or video data to
-         * @param   socket          I/O socket for output stream
-         * @param   request         audio or video stream request data
+         * @param   output      stream to write media data to
+         * @param   socket      I/O socket for output stream
+         * @param   request         media stream request data
          *
-         * @throws  IOException     thrown if audio or video data could not be written to stream
+         * @throws  IOException     thrown if media data could not be written to stream
          */
         @Override
-        public void routeStreamRequest(OutputStream outputStream, Socket socket, BridgeRequest request)
+        public void streamRequest(OutputStream output, Socket socket, BridgeRequest request)
         {
             if ((request != null) && BridgeProtocol.ACTION_VIDEO.equals(request.action))
             {
@@ -2280,7 +2341,7 @@ public class BridgeService extends BindBaseService
 
                 try
                 {
-                    cameraUnit.writeVideoStream(outputStream, socket, params);
+                    cameraUnit.writeVideoStream(output, socket, params);
                 }
                 catch (IOException e)
                 {
@@ -2290,23 +2351,56 @@ public class BridgeService extends BindBaseService
             else appendTrafficLog(BridgeTransport.clientIp(socket) + " OUT invalid request");
         }
 
+
+        /**
+         * Called to receive binary audio data from a client.
+         *
+         * Since the REST protocol does not support media stream requests a warning message is
+         * written to the traffic log.
+         *
+         * @param   socket      socket on which audio data is received
+         * @param   sequence    audio frame sequence number
+         * @param   timestamp   audio frame timestamp
+         * @param   pcm         raw PCM data
+         */
+        @Override
+        public void receiveAudio(Socket socket, int sequence, long timestamp, byte[] pcm)
+        {
+            appendTrafficLog(BridgeTransport.clientIp(socket) + " OUT audio streaming not supported");
+        }
+
+        /**
+         * Called to send captured binary audio data.
+         *
+         * Audio streaming is not supported for REST transports so a no-operation method is
+         * implemented.
+         *
+         * @return  AudioCapture instance, or @c null of audio can not be captured
+         */
+        @Override
+        @Nullable
+        public AudioCapture sendAudio()
+        {
+            return null;
+        }
+
         /**
          * Checks if the specified API key is valid.
          *
-         * @param   apiKey          API key to check
+         * @param   apiKey      API key to check
          *
          * @return  @c true if API key is valid, @c false if invalid
          */
         @Override
         public boolean isApiKeyValid(String apiKey)
         {
-            return BridgeService.this.isApiKeyValid(apiKey);
+            return validateApiKey(apiKey);
         }
 
         /**
          * Adds a message to the traffic log.
          *
-         * @param   message         message to be added to traffic log
+         * @param   message     message to be added to traffic log
          */
         @Override
         public void appendTrafficLog(String message)
@@ -2315,14 +2409,22 @@ public class BridgeService extends BindBaseService
         }
     }
 
+    //endregion
+    
+    //region *** CLASS WebSocketTransport ***
+    
     /**
      * Implements callback methods invoked by WebSocketTransport class.
      *
-     * This class implements methods that are called by the WebSocketTransport class to requests to
-     * the bridge request handler.
+     * This class implements methods that are called by the WebSocketTransport class to handle
+     * text messages and binary data received from a client.
      */
     private final class WebSocketTransportHost implements BridgeTransport.Host
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
          * Called if a bridge request is received.
          *
@@ -2333,13 +2435,13 @@ public class BridgeService extends BindBaseService
          * @return  JsonResponse instance containing response data
          */
         @Override
-        public JsonResponse routeBridgeRequest(BridgeRequest request)
+        public JsonResponse bridgeRequest(BridgeRequest request)
         {
-            return BridgeService.this.routeBridgeRequest(request);
+            return routeBridgeRequest(request);
         }
 
         /**
-         * Routes a media request.
+         * Called if a media request is received.
          *
          * The routeMediaRequest() method is called to forward the request to the request handler.
          *
@@ -2348,48 +2450,78 @@ public class BridgeService extends BindBaseService
          * @return  MediaResponse instance containing response data
          */
         @Override
-        public MediaResponse routeMediaRequest(BridgeRequest request)
+        public MediaResponse mediaRequest(BridgeRequest request)
         {
-            return BridgeService.this.routeMediaRequest(request);
+            return routeMediaRequest(request);
         }
 
         /**
-         * Handles an audio or video stream request.
+         * Called if a stream request is received.
          *
-         * Since the WebSocket protocol does not support audio or video stream requests a warning
-         * message is written to the traffic log.
+         * Since the WebSocket protocol does not support media stream requests a warning message is
+         * written to the traffic log.
          *
-         * @param   outputStream    stream to write audio or video data to
-         * @param   socket          I/O socket for output stream
-         * @param   request         audio or video stream request data
+         * @param   output      stream to write media data to
+         * @param   socket      I/O socket for output stream
+         * @param   request         media stream request data
          *
          * Since streaming is not supported none of the method parameters are actually used.
          *
          * @throws  IOException     thrown if audio or video data could not be written to stream
          */
         @Override
-        public void routeStreamRequest(OutputStream outputStream, Socket socket, BridgeRequest request)
+        public void streamRequest(OutputStream output, Socket socket, BridgeRequest request)
         {
             appendTrafficLog(BridgeTransport.clientIp(socket) + " OUT media streaming not supported");
         }
 
         /**
+         * Called if a request to receive an audio frame is received.
+         *
+         * The request is forwarded to the bridge audio unit.
+         *
+         * @param   socket      socket on which audio data is received
+         * @param   sequence    audio frame sequence number
+         * @param   timestamp   audio frame timestamp
+         * @param   pcm         raw PCM data
+         */
+        @Override
+        public void receiveAudio(Socket socket, int sequence, long timestamp, byte[] pcm)
+        {
+            getBridgeAudioUnit().receiveAudio(sequence, timestamp, pcm);
+        }
+
+        /**
+         * Called to send captured binary audio data.
+         *
+         * Requests the bridge audio unit to start create a new AudioCapture instance that owns the
+         * sink in which captured audio frames are queued.
+         *
+         * @return  AudioCapture instance, or @c null of audio can not be captured
+         */
+        @Override
+        public AudioCapture sendAudio()
+        {
+            return getBridgeAudioUnit().startLiveAudio();
+        }
+
+        /**
          * Checks if the specified API key is valid.
          *
-         * @param   apiKey          API key to check
+         * @param   apiKey      API key to check
          *
          * @return  @c true if API key is valid, @c false if invalid
          */
         @Override
         public boolean isApiKeyValid(String apiKey)
         {
-            return BridgeService.this.isApiKeyValid(apiKey);
+            return validateApiKey(apiKey);
         }
 
         /**
          * Adds a message to the traffic log.
          *
-         * @param   message         message to be added to traffic log
+         * @param   message     message to be added to traffic log
          */
         @Override
         public void appendTrafficLog(String message)
@@ -2398,24 +2530,32 @@ public class BridgeService extends BindBaseService
         }
     }
 
+    //endregion
+    
+    //region *** CLASS ExternalModulesUnit ***
+    
     /**
      * Implements callback method invoked by ExternalModulesUnit class.
      *
      * This class implements methods that are called by the ExternalModulesUnit class to return
      * Bridge-owned connection settings and external module connection status.
      */
-    private final class BridgeHost implements ExternalModulesUnit.BridgeHost
+    private final class Host implements ExternalModulesUnit.Host
     {
+        /*******************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
         /**
-         * Returns the loopback WebSocket URI used by local external modules.
+         * Returns the loopback address used by local external modules.
          *
-         * @return  local Bridge WebSocket URI
+         * @return  local Bridge host and port
          */
-        @NonNull
         @Override
-        public String getBridgeUri()
+        @NonNull
+        public String getAddress()
         {
-            return "ws://127.0.0.1:" + config.getHttpPort() + WEBSOCKET_PATH;
+            return "127.0.0.1:" + config.getHttpPort();
         }
 
         /**
@@ -2443,10 +2583,18 @@ public class BridgeService extends BindBaseService
         }
     }
 
-    /***********************************************************************************************
-     * METHODS FOR TESTING PURPOSES ONLY
-     **********************************************************************************************/
+    //endregion
 
+    //region *** FOR TESTING PURPOSES ONLY ***
+
+    /**
+     * Executes the specified test function.
+     *
+     * @param   func        name of function to executed
+     * @param   params      optional function parameters
+     *
+     * @return  DataResult instance specifying function result
+     */
     private DataResult testFunction(String func, List<String> params)
     {
         if ("queryPIRStatus".equals(func)) return DataResult.fromOperationResult(hardwareManager.queryPirStatus(1));
@@ -2454,9 +2602,11 @@ public class BridgeService extends BindBaseService
         if ("queryBatteryStatus".equals(func)) return DataResult.fromOperationResult(hardwareManager.queryBatteryStatus());
         if ("zigbee".equals(func))
         {
-            Integer i = ValueUtils.toInteger((!params.isEmpty()) ? params.get(0) : "0");
+            Integer i = ValueUtils.toInteger((params.isEmpty() == false) ? params.get(0) : "0");
             return getSanbotZigbeeUnit().test((i != null) ? i : 0);
         }
         return DataResult.failure("unknown test function");
     }
+
+    //endregion
 }

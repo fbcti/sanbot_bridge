@@ -34,10 +34,10 @@ import java.util.concurrent.TimeUnit;
 /**
  * Manages video recording through the Sanbot recorder broadcasts.
  *
- * Video recording is not managed through the SDK, but by broadcasting an intent directly to the
- * Sanbot core. The video data is initially stored in a temporary file. When video recording is
- * stopped, the temporary file is renamed and given an @c rec extension. This class therefore waits
- * asynchronously for a new @c rec file and publishes a @e video:record event when finalization
+ * Video recording is not managed through the SDK, but is stared by broadcasting an intent directly
+ * to the Sanbot core. The video data is initially stored in a temporary file. When video recording
+ * is stopped, the temporary file is renamed and given an @c rec extension. This class therefore
+ * waits asynchronously for a new @c rec file and publishes a @e video:record event if finalization
  * completes or times out.
  *
  * @parblock @note
@@ -61,13 +61,14 @@ import java.util.concurrent.TimeUnit;
  * different rate. The original @e REC file is not modified.
  * @endparblock
  *
- * @version     1.0.003
- * @date        5 Oct 2026
+ * @version     1.1.001
+ * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - CHANGE: minor comment updates
+ * - code refactor (1.1.001)
+ * - minor comment updates (1.0.003)
  */
 public final class SanbotVideoUnit extends BridgeUnit
 {
@@ -119,12 +120,10 @@ public final class SanbotVideoUnit extends BridgeUnit
     /** Current video recording lifecycle state. */
     private Status recordingState = Status.IDLE;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
-     * Constructs a new SanbotVideoUnit instance.
+     * Creates a new SanbotVideoUnit instance.
      *
      * @param   context         Android context used to send recorder broadcasts
      * @param   eventHost       callback host to which to forward bridge unit events
@@ -140,8 +139,12 @@ public final class SanbotVideoUnit extends BridgeUnit
         unitStatus = UnitStatus.STARTED;
     }
 
+    //endregion
+
+    //region PUBLIC METHODS
+
     /**
-     * @name Video Unit Operations
+     * @name    Video Unit Operations
      * @{
      */
 
@@ -182,17 +185,12 @@ public final class SanbotVideoUnit extends BridgeUnit
 
         // Automatically stop this recording after its configured maximum duration. The session id
         // prevents a canceled task that has already started from stopping a subsequent recording.
-        videoStopTask = executor.schedule(new Runnable()
-        {
-            @Override
-            public void run()
+        videoStopTask = executor.schedule(() -> {
+            synchronized (SanbotVideoUnit.this)
             {
-                synchronized (SanbotVideoUnit.this)
-                {
-                    if (recordingState != Status.RECORDING) return;
-                    videoStopTask = null;
-                    stopRecording();
-                }
+                if (recordingState != Status.RECORDING) return;
+                videoStopTask = null;
+                stopRecording();
             }
         }, duration, TimeUnit.SECONDS);
 
@@ -236,7 +234,7 @@ public final class SanbotVideoUnit extends BridgeUnit
     }
 
     /**
-     * Rettuns the list of available video recordings.
+     * Returns the list of available video recordings.
      *
      * The list of files with a name containing the video file extension in the script directory is
      * retrieved.
@@ -326,10 +324,6 @@ public final class SanbotVideoUnit extends BridgeUnit
      * @}
      */
 
-    /***********************************************************************************************
-     * PUBLIC METHODS
-     **********************************************************************************************/
-
     /**
      * Performs unit shutdown tasks.
      *
@@ -353,11 +347,13 @@ public final class SanbotVideoUnit extends BridgeUnit
         unitStatus = UnitStatus.SHUTDOWN;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
 
-    /** Cancels and clears the pending automatic video stop task, if any. */
+    //region  *** PRIVATE METHODS ***
+
+    /**
+     * Cancels and clears the pending automatic video stop task, if any.
+     */
     private void cancelVideoStopTask()
     {
         if (videoStopTask != null) videoStopTask.cancel(false);
@@ -373,8 +369,8 @@ public final class SanbotVideoUnit extends BridgeUnit
      * exceeded. If the maximum number of attempts is exceeded videoFileFailure() is called to
      * publish an event to notify video recording failed.
      *
-     * @param   existingFiles   list of video files that exist prior request to stop recording
-     * @param   pollCount       counter for poll
+     * @param   existingFiles       list of video files that exist prior request to stop recording
+     * @param   pollCount           counter for poll
      */
     private synchronized void waitForVideoFile(final Set<String> existingFiles, int pollCount)
     {
@@ -384,35 +380,30 @@ public final class SanbotVideoUnit extends BridgeUnit
             return;
 
         // Schedule the first check.
-        videoFileWaitTask = executor.schedule(new Runnable()
-        {
-            @Override
-            public void run()
+        videoFileWaitTask = executor.schedule(() -> {
+            synchronized (SanbotVideoUnit.this)
             {
-                synchronized (SanbotVideoUnit.this)
-                {
-                    if ((unitStatus == UnitStatus.SHUTDOWN) || (recordingState != Status.FINALIZING)) return;
-                }
-
-                // Check if new file is available.
-                File videoFile = findLatestVideoFile(existingFiles);
-                if (videoFile != null)
-                {
-                    videoFileAvailable(videoFile);
-                    return;
-                }
-
-                // New file is not available. Check if maximum number of checks is exceeded.
-                int nextPollCount = pollCount + 1;
-                if (nextPollCount >= VIDEO_FILE_POLL_MAX_COUNT)
-                {
-                    videoFileFailure();
-                    return;
-                }
-
-                // Schedule new check.
-                waitForVideoFile(existingFiles, nextPollCount);
+                if ((unitStatus == UnitStatus.SHUTDOWN) || (recordingState != Status.FINALIZING)) return;
             }
+
+            // Check if new file is available.
+            File videoFile = findLatestVideoFile(existingFiles);
+            if (videoFile != null)
+            {
+                videoFileAvailable(videoFile);
+                return;
+            }
+
+            // New file is not available. Check if maximum number of checks is exceeded.
+            int nextPollCount = pollCount + 1;
+            if (nextPollCount >= VIDEO_FILE_POLL_MAX_COUNT)
+            {
+                videoFileFailure();
+                return;
+            }
+
+            // Schedule new check.
+            waitForVideoFile(existingFiles, nextPollCount);
         }, VIDEO_FILE_POLL_DELAY_SECONDS, TimeUnit.SECONDS);
     }
 
@@ -464,7 +455,7 @@ public final class SanbotVideoUnit extends BridgeUnit
     }
 
     /**
-     * Finalizes a succesfull video recording.
+     * Finalizes a successful video recording.
      *
      * The temporary video file is moved to the directory specified by the @c VIDEO_TARGET_DIRECTORY
      * constant. The status is reset, and an event containing the operation result and the name of
@@ -553,6 +544,10 @@ public final class SanbotVideoUnit extends BridgeUnit
             (VIDEO_FILE_EXTENSION.equalsIgnoreCase(FileUtils.getFileExtension(file.getName()))));
     }
 
+    //endregion
+
+    //region *** ENUMERATOR Status ***
+
     /**
      * Enumerator specifying video recording status.
      */
@@ -562,4 +557,6 @@ public final class SanbotVideoUnit extends BridgeUnit
         RECORDING,          ///< Video is being recorded.
         FINALIZING          ///< A video recording is being finalized.
     }
+
+    //endregion
 }
