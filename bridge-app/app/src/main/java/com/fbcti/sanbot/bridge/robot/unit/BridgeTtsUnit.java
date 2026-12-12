@@ -7,9 +7,12 @@ package com.fbcti.sanbot.bridge.robot.unit;
 
 import android.support.annotation.NonNull;
 
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeService.AudioMode;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.config.BridgeConfig;
+import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
+import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.StringUtils;
 
 import java.util.LinkedList;
@@ -28,6 +31,7 @@ import java.util.Map;
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - check if bridge audio mode allows text-to-speech (1.1.001)
  * - code refactor (1.1.001)
  * - startSpeaking() now applies configured settings instead of falling back to default settings
  *   (1.1.003)
@@ -64,6 +68,9 @@ public abstract class BridgeTtsUnit extends BridgeUnit
     /** Human-readable text-to-speech status. */
     protected volatile String ttsStatus = "not initialized";
 
+    /** Audio mode supplied by the bridge service. */
+    private AudioMode audioMode = AudioMode.NONE;
+
     //region *** CONSTRUCTORS ***
 
     /**
@@ -73,17 +80,17 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      * persistent bridge configuration object are copied to s member variable.
      *
      * @param   config          persistent bridge configuration
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      *
      * @throws  IllegalArgumentException    thrown if @p config parameter is @c null
      */
-    public BridgeTtsUnit(BridgeConfig config, BridgeEventHost eventHost)
+    public BridgeTtsUnit(BridgeConfig config, BridgeServiceHost serviceHost)
     {
-        super(eventHost);
+        super(serviceHost);
         if (config == null) throw new IllegalArgumentException("bridge configuration object may not be null");
 
         this.config = config;
@@ -160,6 +167,10 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      */
     public synchronized DataResult startSpeaking(String text, Map<String, Object> params)
     {
+        // Check if audio mode allows speech output.
+        if (audioMode.allowsOutput() == false)
+            return DataResult.failure(BridgeResult.Code.NOT_READY, "text-to-speech is not allowed in audio mode " + audioMode);
+
         // Update configuration if parameters are supplied. Exit if parameters are invalid.
         if ((params != null) && (params.isEmpty() == false))
         {
@@ -167,7 +178,7 @@ public abstract class BridgeTtsUnit extends BridgeUnit
             if (result.isFailure()) return result;
         }
 
-        return speechStart(text, params);
+        return startSpeech(text, params);
     }
 
     /**
@@ -177,7 +188,7 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      */
     public synchronized DataResult stopSpeaking()
     {
-        return speechStop();
+        return stopSpeech();
     }
 
     /**
@@ -216,6 +227,32 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      * @param   initData        initialization data
      */
     public abstract void init(Object initData);
+
+    /**
+     * Sets the audio status.
+     *
+     * If the requested audio mode no longer allows text-to-speech stopSpeech() is called to stop
+     * speaking.
+     *
+     * @param   mode            requested audio mode
+     */
+    public synchronized void setAudioMode(@NonNull AudioMode mode)
+    {
+        boolean stopSpeech = ((audioMode.allowsOutput()) && (mode.allowsOutput() == false));
+        audioMode = mode;
+        if (stopSpeech == false) return;
+
+        try
+        {
+            DataResult result = stopSpeech();
+            if (result.isFailure())
+                BridgeLog.warning(getClass().getSimpleName(), "Could not stop speech for audio mode " + mode + ": " + result.getDescription());
+        }
+        catch (RuntimeException e)
+        {
+            BridgeLog.warning(getClass().getSimpleName(), "Could not stop speech for audio mode " + mode, e);
+        }
+    }
 
     /**
      * Returns a data map containing status data for the active text-to-speech platform.
@@ -278,7 +315,7 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      *
      * @return  DataResult instance specifying operation result
      */
-    protected abstract DataResult speechStart(String text, Map<String, Object> params);
+    protected abstract DataResult startSpeech(String text, Map<String, Object> params);
 
     /**
      * Stops speaking.
@@ -287,7 +324,7 @@ public abstract class BridgeTtsUnit extends BridgeUnit
      *
      * @return  DataResult instance specifying operation result
      */
-    protected abstract DataResult speechStop();
+    protected abstract DataResult stopSpeech();
 
     /**
      * Returns the current speech status.

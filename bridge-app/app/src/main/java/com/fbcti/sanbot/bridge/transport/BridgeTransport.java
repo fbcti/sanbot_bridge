@@ -5,6 +5,7 @@
 package com.fbcti.sanbot.bridge.transport;
 
 import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
+import com.fbcti.sanbot.bridge.robot.media.AudioFormat;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -127,9 +128,10 @@ public abstract class BridgeTransport
          * @param   socket          socket on which audio data is received
          * @param   sequence        audio frame sequence number
          * @param   timestamp       audio frame timestamp
+         * @param   speaker         PCM format accepted for this audio session
          * @param   pcm             raw PCM data
          */
-        void receiveAudio(Socket socket, int sequence, long timestamp, byte[] pcm);
+        void receiveAudio(Socket socket, int sequence, long timestamp, AudioFormat speaker, byte[] pcm);
 
         /**
          * Called to send captured binary audio data.

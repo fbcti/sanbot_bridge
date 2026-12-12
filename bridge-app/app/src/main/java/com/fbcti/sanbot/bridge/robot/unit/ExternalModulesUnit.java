@@ -11,7 +11,7 @@ import android.os.SystemClock;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
@@ -84,9 +84,6 @@ public class ExternalModulesUnit extends BridgeUnit
     /** Android application context used to access private storage and control services. */
     private final Context context;
 
-    /** Callback host providing module settings and module connection status. */
-    private final Host host;
-
     /** List of configured external modules. */
     private final List<Module> modules = new ArrayList<>();
 
@@ -100,26 +97,21 @@ public class ExternalModulesUnit extends BridgeUnit
      * callback host is copied to a member variable.
      *
      * @param   context         Android context used to access storage and start services
-     * @param   eventHost       callback host to which to forward bridge unit events
-     * @param   host            callback host providing module settings and module connection status
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
-     * instance. The @p host parameter represents an implementation of the Host
-     * interface that allows this class to retrieve Bridge-owned connection settings and the
-     * connection status of an external module from the BridgeService instance.
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to retrieve connection settings and the connection status of an
+     * external module from the BridgeService instance, and to forward bridge unit events to be
+     * published by the BridgeService instance.
      */
-    public ExternalModulesUnit(Context context, BridgeEventHost eventHost, Host host)
+    public ExternalModulesUnit(Context context, BridgeServiceHost serviceHost)
     {
-        super(eventHost);
+        super(serviceHost);
 
         // Set Android application context.
         if (context == null) throw new IllegalArgumentException("context may not be null");
         Context applicationContext = context.getApplicationContext();
         this.context = (applicationContext != null) ? applicationContext : context;
-
-        if (host == null) throw new IllegalArgumentException("host may not be null");
-        this.host = host;
     }
 
     /**
@@ -418,8 +410,8 @@ public class ExternalModulesUnit extends BridgeUnit
     {
         JsonObject config = module.options.deepCopy();
         config.addProperty("module", module.name);
-        config.addProperty("bridge", host.getAddress());
-        config.addProperty("apiKey", host.getApiKey());
+        config.addProperty("bridge", serviceHost.getAddress());
+        config.addProperty("apiKey", serviceHost.getApiKey());
         return config;
     }
 
@@ -432,7 +424,7 @@ public class ExternalModulesUnit extends BridgeUnit
      */
     private boolean isConnected(@NonNull Module module)
     {
-        return host.isConnected(module.name);
+        return serviceHost.isModuleConnected(module.name);
     }
 
     /**

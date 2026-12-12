@@ -14,13 +14,14 @@ import java.util.Set;
 /**
  * Defines shared bridge service transport protocol constants.
  *
- * @version     1.1.00
+ * @version     1.1.001
  * @date        10 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - @e MUTE action addd for @e AUDIO module to mute/unmute audio (1.1.001)
+ * - @e MODE action added for @e AUDIO module to set audio mode (1.1.001)
+ * - @e MUTE action added for @e AUDIO module to mute/unmute audio (1.1.001)
  * - code refactor (1.1.001)
  * - @e external module added (1.0.007)
  * - added function to check if a module is an internal module (1.0.006)
@@ -136,6 +137,8 @@ public final class BridgeProtocol
     public static final String ACTION_FACE = "face";
     public static final String ACTION_VOLUME = "volume";
     public static final String ACTION_MUTE = "mute";
+    public static final String ACTION_MODE = "mode";
+    public static final String ACTION_OPEN = "open";
     public static final String ACTION_PLAY = "play";
     public static final String ACTION_RECORD = "record";
     public static final String ACTION_SNAPSHOT = "snapshot";

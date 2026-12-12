@@ -7,7 +7,7 @@ package com.fbcti.sanbot.bridge.robot.unit;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.transport.BridgeEvent;
@@ -51,7 +51,7 @@ public abstract class BridgeUnit
     protected final String source;
 
     /** Callback host to which to publish bridge unit events. */
-    private volatile BridgeEventHost eventHost;
+    protected volatile BridgeServiceHost serviceHost;
 
     /** Last reported error. */
     protected DataResult error = null;
@@ -64,15 +64,15 @@ public abstract class BridgeUnit
      * The callback host is copied to a member variable, and the source label for log messages is
      * initialized.
      *
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      */
-    public BridgeUnit(BridgeEventHost eventHost)
+    public BridgeUnit(BridgeServiceHost serviceHost)
     {
-        this.eventHost = eventHost;
+        this.serviceHost = serviceHost;
         this.source = getClass().getSimpleName();
     }
 
@@ -101,7 +101,7 @@ public abstract class BridgeUnit
     /**
      * Unregisters the event listener.
      */
-    public void unregisterEventListener() { this.eventHost = null; }
+    public void unregisterEventListener() { this.serviceHost = null; }
 
     /**
      * Returns the last reported error.
@@ -121,7 +121,7 @@ public abstract class BridgeUnit
      */
     protected void publishEvent(BridgeEvent event)
     {
-        if ((eventHost != null) && (event != null)) eventHost.publishEvent(event);
+        if ((serviceHost != null) && (event != null)) serviceHost.publishEvent(event);
     }
 
     /**

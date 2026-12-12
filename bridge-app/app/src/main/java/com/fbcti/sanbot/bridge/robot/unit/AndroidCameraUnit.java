@@ -8,7 +8,7 @@ import android.content.Context;
 import android.support.annotation.NonNull;
 
 import com.fbcti.sanbot.bridge.BuildConfig;
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.camera.AndroidCameraManager;
 
@@ -103,15 +103,15 @@ public final class AndroidCameraUnit extends BridgeCameraUnit
      *
      * @param   context         Android application context
      * @param   config          persistent bridge configuration
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      */
-    public AndroidCameraUnit(Context context, BridgeConfig config, BridgeEventHost eventHost)
+    public AndroidCameraUnit(Context context, BridgeConfig config, BridgeServiceHost serviceHost)
     {
-        super(context, config, eventHost, AndroidCameraManager.CAMERA_NAME);
+        super(context, config, serviceHost, AndroidCameraManager.CAMERA_NAME);
     }
 
     //endregion

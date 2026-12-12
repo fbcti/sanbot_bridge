@@ -9,7 +9,7 @@ import android.support.annotation.Nullable;
 import android.util.Base64;
 
 import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
-import com.fbcti.sanbot.bridge.robot.media.AudioProperties;
+import com.fbcti.sanbot.bridge.robot.media.AudioFormat;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
 
 import com.fbcti.sanbot.bridge.util.JsonUtils;
@@ -60,19 +60,17 @@ import java.util.concurrent.locks.ReentrantLock;
  * and can register as providers of external modules.
  *
  * The audio endpoint reserves one of four slots before upgrading the connection. It uses a five
- * second socket read timeout while waiting for @c bridge:authorize as the first frame. After
- * authorization, the transport clears the timeout and starts the audio session. A sender thread
- * streams microphone PCM while the session reader handles incoming audio and WebSocket control
- * frames. Both audio directions use the PCM format defined by @c AudioCapture. Each PCM chunk is
- * preceded by a 32-bit sequence number and a 64-bit timestamp in milliseconds, both in network byte
- * order. The reader validates inbound packets and passes the header fields and PCM through the host
- * to @c BridgeAudioUnit, where the receiver currently discards them.
+ * second socket read timeout while waiting for @c audio:open as the first frame. The request
+ * authenticates the client and negotiates the speaker PCM format. A sender thread streams the
+ * fixed microphone format while the session reader forwards validated speaker PCM to
+ * @c BridgeAudioUnit. Each PCM chunk begins with a 32-bit sequence number and a 64-bit timestamp
+ * in milliseconds, both in network byte order.
  *
- * @todo        Send periodic WebSocket Ping frames and close sessions that fail to return a
- *              matching Pong before the deadline, so stale sessions release their resources.
+ * @todo    13/12/2026 -  Send periodic WebSocket Ping frames and close sessions that fail to return
+ *          a matching Pong before the deadline, so stale sessions release their resources.
  *
  * @version     1.1.001
- * @date        10 Dec 2026
+ * @date        13 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
@@ -106,14 +104,14 @@ public final class WebSocketTransport extends BridgeTransport
     /** Read timeout in milliseconds while waiting for control session authorization. */
     private static final int CONTROL_SESSION_AUTH_TIMEOUT = 60000;
 
-    /** Timeout in milliseconds before audio session authorization frame must be received. */
-    private static final int AUDIO_SESSION_AUTH_TIMEOUT = 5000;
+    /** Timeout in milliseconds before the audio session open request must be received. */
+    private static final int AUDIO_SESSION_OPEN_TIMEOUT = 5000;
 
     /** Maximum size of audio frame. */
     private static final int AUDIO_FRAME_SIZE_MAX = 4096;
 
-    /** Maximum size of the first frame while waiting for authorization on either endpoint. */
-    private static final int AUTHORIZATION_FRAME_SIZE_MAX = 4096;
+    /** Maximum size of the first request frame on either endpoint. */
+    private static final int INITIAL_FRAME_SIZE_MAX = 4096;
 
     /** Temporary storage of sockets that are being upgraded to WebSocket protocol. */
     private final Set<Socket> upgradingSockets = new CopyOnWriteArraySet<>();
@@ -340,9 +338,9 @@ public final class WebSocketTransport extends BridgeTransport
      * Accepts the client connection to the control path.
      *
      * The connection is upgraded to the WebSocket protocol by calling upgradeConnection(). If
-     * successful, waitForAuthorization() is called to wait for the authorization message which must
-     * be the first message received on the socket. After the client is successfully authorized,
-     * startControlSession() is called to start handling subsequent JSON messages.
+     * successful, waitForInitialRequest() is called to wait for the authorization message which
+     * must be the first message received on the socket. After the client is successfully
+     * authorized, startControlSession() is called to start handling subsequent JSON messages.
      *
      * @param   http            HTTP request to handle
      * @param   socket          network socket
@@ -363,8 +361,8 @@ public final class WebSocketTransport extends BridgeTransport
             controlSessions.add(session);
 
             // Wait for authorization request. Close session if request is not received or is not valid.
-            BridgeRequest request = waitForAuthorization(session, input, CONTROL_SESSION_AUTH_TIMEOUT);
-            if (request == null)
+            BridgeRequest request = waitForInitialRequest(session, input, CONTROL_SESSION_AUTH_TIMEOUT);
+            if (request == null || !isAuthorizeRequest(request))
             {
                 JsonResponse response = JsonResponse.badRequest(null, "call bridge:authorize first");
                 closeControlSession(session, response, new byte[] { 0x03, (byte)0xF0 }); // 1008);
@@ -378,7 +376,7 @@ public final class WebSocketTransport extends BridgeTransport
             }
 
             // Start session if authorization is successful.
-            if (handleControlAuthorizationRequest(session, request))
+            if (handleAuthorizationRequest(session, request))
             {
                 socket.setSoTimeout(0);
                 startControlSession(session, input);
@@ -496,7 +494,7 @@ public final class WebSocketTransport extends BridgeTransport
         }
 
         // Handle authorization request.
-        if (isAuthorizeRequest(request)) return handleControlAuthorizationRequest(session, request);
+        if (isAuthorizeRequest(request)) return handleAuthorizationRequest(session, request);
 
         // Handle media request.
         if (BridgeProtocol.TYPE_MEDIA.equals(request.type))
@@ -524,7 +522,7 @@ public final class WebSocketTransport extends BridgeTransport
      *
      * @return  @c true if session was authorized, or @c if not authorized
      */
-    private boolean handleControlAuthorizationRequest(WebSocketSession session, @NonNull BridgeRequest request)
+    private boolean handleAuthorizationRequest(WebSocketSession session, @NonNull BridgeRequest request)
     {
         // Parse and validate the client identity, authorization level, optional module provider,
         // and optional module access scope.
@@ -922,10 +920,9 @@ public final class WebSocketTransport extends BridgeTransport
     /**
      * Accepts the client connection to the audio path.
      *
-     * The connection is upgraded to the WebSocket protocol by calling upgradeConnection(). If
-     * successful, waitForAuthorization() is called to wait for the authorization message which must
-     * be the first message received on the socket. After the client is successfully authorized,
-     * startControlSession() is called to start streaming audio data.
+     * After upgrading, the first message must be @c command:audio:open. The request supplies the
+     * API key and optional speaker format. On success, the session reports both formats and streams
+     * audio.
      *
      * @param   http            HTTP request to handle
      * @param   socket          network socket
@@ -953,19 +950,32 @@ public final class WebSocketTransport extends BridgeTransport
             session = upgradeConnection(socket, output, wsKey);
             audioSessions.add(session);
 
-            // Wait for authorization request. Close session if request is not received.
-            BridgeRequest request = waitForAuthorization(session, input, AUDIO_SESSION_AUTH_TIMEOUT);
-            if (request == null)
+            BridgeRequest request = waitForInitialRequest(session, input, AUDIO_SESSION_OPEN_TIMEOUT);
+            if ((request == null)
+                || (BridgeProtocol.TYPE_COMMAND.equals(request.type) == false)
+                || (BridgeProtocol.MODULE_AUDIO.equals(request.module) == false)
+                || (BridgeProtocol.ACTION_OPEN.equals(request.action) == false))
             {
-                closeAudioSession(session, "authorization_required", new byte[] { 0x03, (byte)0xF0 });
+                closeAudioSession(session, "audio_open_required", new byte[] { 0x03, (byte)0xF0 });
                 return;
             }
 
-            if (handleAudioAuthorizationRequest(session, request))
+            JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
+            String apiKey = JsonUtils.getString(payload, BridgeProtocol.FIELD_KEY);
+            if (StringUtils.isBlank(apiKey) || !host.isApiKeyValid(apiKey))
             {
-                socket.setSoTimeout(0);
-                startAudioSession(session, input);
+                closeAudioSession(session, "unauthorized", new byte[] { 0x03, (byte)0xF0 });
+                return;
             }
+            AudioFormat format = AudioFormat.parse(payload.get("format"));
+            if (format == null)
+            {
+                closeAudioSession(session, "invalid_audio_format", new byte[] { 0x03, (byte)0xF0 });
+                return;
+            }
+
+            socket.setSoTimeout(0);
+            startAudioSession(session, input, format);
 
         }
         catch (InterruptedException e)
@@ -980,8 +990,7 @@ public final class WebSocketTransport extends BridgeTransport
         {
             if (session != null) audioSessions.remove(session);
             audioSlots.release();
-            if (session != null && !session.suppressDisconnectLog)
-                host.appendTrafficLog(logPrefix(session) + "disconnect");
+            if (session != null && !session.suppressDisconnectLog) host.appendTrafficLog(logPrefix(session) + "disconnect");
         }
     }
 
@@ -996,11 +1005,12 @@ public final class WebSocketTransport extends BridgeTransport
      *
      * @param   session         WebSocket session
      * @param   input           input stream from which to read message data
+     * @param   format          accepted PCM format
      *
      * @throws  IOException             thrown if data could not be written
      * @throws  InterruptedException    thrown if this thread is interrupted
      */
-    private void startAudioSession(@NonNull WebSocketSession session, InputStream input) throws IOException, InterruptedException
+    private void startAudioSession(@NonNull WebSocketSession session, InputStream input, AudioFormat format) throws IOException, InterruptedException
     {
         Socket socket = session.socket;
 
@@ -1012,6 +1022,13 @@ public final class WebSocketTransport extends BridgeTransport
                 closeAudioSession(session, "audio_unavailable", new byte[] { 0x03, (byte)0xF3 }); // 1011
                 return;
             }
+
+            // Send response containing accepted audio properties.
+            JsonObject message = new JsonObject();
+            message.addProperty("type", "audio-start");
+            for (Map.Entry<String, JsonElement> json : format.getAsJson().entrySet())
+                message.add(json.getKey(), json.getValue());
+            sendText(session, message.toString());
 
             // Start audio sender thread.
             ReentrantLock writeLock = new ReentrantLock();
@@ -1025,7 +1042,7 @@ public final class WebSocketTransport extends BridgeTransport
                 while ((frame = readFrame(input, AUDIO_FRAME_SIZE_MAX, true)) != null)
                 {
                     if (frame.opcode == 0xA) continue;
-                    if ((frame.opcode == 0x2) && (handleAudioData(socket, frame.payload))) continue;
+                    if ((frame.opcode == 0x2) && (handleAudioData(socket, format, frame.payload))) continue;
                     if (writeLock.tryLock(250L, TimeUnit.MILLISECONDS) == false) break;
                     try
                     {
@@ -1052,48 +1069,6 @@ public final class WebSocketTransport extends BridgeTransport
     }
 
     /**
-     * Handles an authorization request for the audio endpoint.
-     *
-     * The API authorization key specified in the request are validated. If valid, a response
-     * containing the audio properties is sent to the client. If not valid, an error response is
-     * sent.
-     *
-     * @param   session         WebSocket session
-     * @param   request         authorization request
-     *
-     * @return  @c true if session was authorized, or @c if not authorized
-     */
-    private boolean handleAudioAuthorizationRequest(WebSocketSession session, @NonNull BridgeRequest request)
-    {
-        JsonObject payload = JsonUtils.toJsonObject(request.payload, null);
-        String apiKey = JsonUtils.getString(payload, BridgeProtocol.FIELD_KEY);
-        if ((StringUtils.isBlank(apiKey)) || (host.isApiKeyValid(apiKey) == false))
-        {
-            try
-            {
-                closeAudioSession(session, "unauthorized", new byte[] { 0x03, (byte)0xF0 });
-            }
-            catch (IOException e)
-            {
-                host.appendTrafficLog(logPrefix(session) + "OUT WebSocket Error " + e.getClass().getSimpleName());
-            }
-            return false;
-        }
-
-        // Send authorization response.
-        try
-        {
-            sendText(session, AudioProperties.audioMetaData());
-            return true;
-        }
-        catch (IOException e)
-        {
-            host.appendTrafficLog(logPrefix(session) + "OUT WebSocket Error " + e.getClass().getSimpleName());
-            return false;
-        }
-    }
-
-    /**
      * Forwards audio data read the from the capture sink to the client.
      *
      * Reads audio data from the sing owned by the AudioCapture instance and sends that data to the
@@ -1111,7 +1086,7 @@ public final class WebSocketTransport extends BridgeTransport
             {
                 AudioCapture.Frame frame = capture.readFrame(250L);
                 if (frame == null) continue;
-                byte[] packet = ByteBuffer.allocate(AudioProperties.PCM_FRAME_HEADER_SIZE + frame.pcm.length)
+                byte[] packet = ByteBuffer.allocate(AudioFormat.PCM_FRAME_HEADER_SIZE + frame.pcm.length)
                     .putInt(frame.sequence).putLong(frame.captureTime).put(frame.pcm).array();
 
                 writeLock.lockInterruptibly();
@@ -1122,7 +1097,7 @@ public final class WebSocketTransport extends BridgeTransport
                 }
                 finally { writeLock.unlock(); }
             }
-            if (!session.socket.isClosed())
+            if (session.socket.isClosed() == false)
             {
                 writeLock.lockInterruptibly();
                 try
@@ -1170,19 +1145,20 @@ public final class WebSocketTransport extends BridgeTransport
      * forwarding it to the audio unit.
      *
      * @param   socket          socket on which audio data is received
+     * @param   properties      accepted PCM format
      * @param   data            PCM audio data received on WebSocket
      */
-    private boolean handleAudioData(Socket socket, @NonNull byte[] data)
+    private boolean handleAudioData(Socket socket, AudioFormat properties, @NonNull byte[] data)
     {
-        int pcmBytes = data.length - AudioProperties.PCM_FRAME_HEADER_SIZE;
-        if (pcmBytes <= 0 || pcmBytes % AudioProperties.PCM_BYTES_PER_FRAME != 0) return false;
+        int pcmBytes = data.length - AudioFormat.PCM_FRAME_HEADER_SIZE;
+        if ((pcmBytes <= 0) || (pcmBytes % properties.bytesPerFrame() != 0)) return false;
 
         ByteBuffer packet = ByteBuffer.wrap(data);
         int sequence = packet.getInt();
         long captureTime = packet.getLong();
         byte[] pcm = new byte[pcmBytes];
         packet.get(pcm);
-        host.receiveAudio(socket, sequence, captureTime, pcm);
+        host.receiveAudio(socket, sequence, captureTime, properties, pcm);
         return true;
     }
 
@@ -1242,19 +1218,19 @@ public final class WebSocketTransport extends BridgeTransport
      * connects. If a message is received on the socket the payload of that message is parsed, and
      * if it contains a valid BridgeRequest instance that instance is returned.
      *
-     * @param   session         WebSocket session requiring authorization
+     * @param   session         WebSocket session waiting for its initial request
      * @param   input           input stream assigned to socket
-     * @param   timeout         timeout in milliseconds to wait for authorization request
+     * @param   timeout         timeout in milliseconds to wait for the initial request
      *
-     * @return  BridgeRequest instance, or @c null if no authorization request is received
+     * @return  BridgeRequest instance, or @c null when no valid request was received
      *
      * @throws  IOException     thrown if no frame is received within specified timeout
      */
     @Nullable
-    private BridgeRequest waitForAuthorization(@NonNull WebSocketSession session, InputStream input, int timeout) throws IOException
+    private BridgeRequest waitForInitialRequest(@NonNull WebSocketSession session, InputStream input, int timeout) throws IOException
     {
         session.socket.setSoTimeout(timeout);
-        WebSocketFrame frame = readFrame(input, AUTHORIZATION_FRAME_SIZE_MAX, true);
+        WebSocketFrame frame = readFrame(input, INITIAL_FRAME_SIZE_MAX, true);
         if (frame == null) return null;
         if (frame.opcode == 0x8)
         {
@@ -1264,10 +1240,8 @@ public final class WebSocketTransport extends BridgeTransport
         }
         if (frame.opcode != 0x1) return null;
 
-        // Valid message received, Check if it is indeed an authorization request.
         JsonObject jsonMessage = JsonUtils.parseJsonObject(new String(frame.payload, StandardCharsets.UTF_8), null);
-        BridgeRequest request = parseBridgeRequest(jsonMessage);
-        return ((request != null) && (isAuthorizeRequest(request))) ? request : null;
+        return parseBridgeRequest(jsonMessage);
     }
 
     /**

@@ -463,7 +463,7 @@ public final class RestTransport extends BridgeTransport
 
         // Treat /status as an alias for info:bridge:status.
         if (("GET".equals(http.method)) && ("/status".equals(path)))
-            return new RestPath(path, "v1", BridgeProtocol.TYPE_INFO, BridgeProtocol.MODULE_BRIDGE, BridgeProtocol.ACTION_SET);
+            return new RestPath(path, "v1", BridgeProtocol.TYPE_INFO, BridgeProtocol.MODULE_BRIDGE, BridgeProtocol.ACTION_STATUS);
 
         String[] parts = path.split("/");
         if (parts.length == 4)

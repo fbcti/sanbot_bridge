@@ -37,7 +37,7 @@ To create a single HTML file with the configuration embedded, run:
 The script validates the source files and generates the standalone `bridge-client/dashboard-console.html`. Re-run it after changing either `dashboard-console-source.html` or `dashboard-console-source.js`.
 ### Audio console
 
-Open `bridge-client/audio-console.html` to receive audio packages as  raw PCM data.
+Open `bridge-client/audio-console.html` to listen to the robot microphone. The console sends `audio:open` with the API key, omits the optional speaker `data.format`, and plays the 8 kHz mono PCM described by the response.
 
 1. Enter the audio WebSocket address, for example `http://10.30.12.111:8088/audio`.
 2. Enter the configured API key.
@@ -50,6 +50,7 @@ Open `bridge-client/camera-console.html` for camera and media checks.
 1. Enter the HTTP bridge URL and API key.
 2. Select **Start Preview** to attach the MJPEG video stream, or **Open Feed Tab** to open the stream directly.
 3. Use **Refresh Image** to retrieve a current camera image, **Refresh Face** to retrieve the latest cached face image, or **Check Status** to inspect the bridge status response.
-4. Use **Mute Live Audio** or **Unmute Live Audio** to control the live microphone stream and see the command outcome in **Status Output**.
 
 The page displays the generated MJPEG URL so it can be copied into another compatible viewer. Camera selection and configuration are performed through the REST or WebSocket console.
+
+Use the [Audio Console](audio-console.html) to listen to the live microphone stream.

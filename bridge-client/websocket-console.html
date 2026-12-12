@@ -711,6 +711,7 @@
                                 <option value="command-camera-face">command:camera:face</option>
                                 <option value="audio-volume">command:audio:volume</option>
                                 <option value="audio-mute">command:audio:mute</option>
+                                <option value="audio-mode">command:audio:mode</option>
                                 <option value="audio-play-url">command:audio:play</option>
                                 <option value="audio-record">command:audio:record</option>
                                 <option value="audio-stop">command:audio:stop</option>
@@ -987,6 +988,7 @@
         'command-camera-face': { id: 'req-1', type: 'command', module: 'camera', action: 'face', data: { index: 0 } },
         'audio-volume': { id: 'req-1', type: 'command', module: 'audio', action: 'volume', data: { 'music': 50, 'tts': 81 } },
         'audio-mute': { id: 'req-1', type: 'command', module: 'audio', action: 'mute', data: { 'music': true, 'tts': false } },
+        'audio-mode': { id: 'req-1', type: 'command', module: 'audio', action: 'mode', data: { mode: 'in' } },
         'audio-play-url': { id: 'req-1', type: 'command', module: 'audio', action: 'play', data: { url: 'http://10.30.12.203:8099/test.wav' } },
         'audio-record': { id: 'req-1', type: 'command', module: 'audio', action: 'record', data: { duration: 60, save: true } },
         'audio-stop': { id: 'req-1', type: 'command', module: 'audio', action: 'stop', data: {} },

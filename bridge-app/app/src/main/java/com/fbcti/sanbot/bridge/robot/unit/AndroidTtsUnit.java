@@ -14,7 +14,7 @@ import android.speech.tts.Voice;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
@@ -91,15 +91,15 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
      *
      * @param   context         Android application context
      * @param   config          persistent bridge configuration
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
-     * instance.
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to set the audio stream mode and to forward bridge unit events to be
+     * published by the BridgeService instance.
      */
-    public AndroidTtsUnit(Context context, BridgeConfig config, BridgeEventHost eventHost)
+    public AndroidTtsUnit(Context context, BridgeConfig config, BridgeServiceHost serviceHost)
     {
-        super(config, eventHost);
+        super(config, serviceHost);
 
         // Set Android application context.
         if (context == null) throw new IllegalArgumentException("context may not be null");
@@ -214,7 +214,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
      * string specifying a unique utterance id for this request.
      */
     @Override
-    protected DataResult speechStart(String text, Map<String, Object> params)
+    protected DataResult startSpeech(String text, Map<String, Object> params)
     {
         // Make sure text-to-speech engine is available.
         DataResult result = ensureTtsReady();
@@ -251,7 +251,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
      * @return  DataResult instance specifying operation result
      */
     @Override
-    protected DataResult speechStop()
+    protected DataResult stopSpeech()
     {
         // Exit if speech manager object is not available.
         if (speechManager == null) return DataResult.notavailable("TextToSpeech");

@@ -7,7 +7,7 @@ package com.fbcti.sanbot.bridge.robot.unit;
 import android.support.annotation.NonNull;
 
 import com.fbcti.sanbot.bridge.BuildConfig;
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
@@ -28,9 +28,6 @@ import com.sanbot.opensdk.function.unit.interfaces.hardware.ObstacleListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.PIRListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.TouchSensorListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.VoiceLocateListener;
-import com.sanbot.opensdk.function.unit.interfaces.system.KeyStatusListener;
-import com.sanbot.opensdk.function.unit.interfaces.system.ObstacleStatusListener;
-import com.sanbot.opensdk.function.unit.interfaces.system.WheelObstacleStatusListener;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -176,17 +173,17 @@ public final class SanbotSensorUnit extends BridgeUnit
      * copies the persistent configuration to a member variable
      *
      * @param   config          persistent bridge configuration
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      *
      * @throws  IllegalArgumentException    thrown if @p config parameter is @c null
      */
-    public SanbotSensorUnit(BridgeConfig config, BridgeEventHost eventHost)
+    public SanbotSensorUnit(BridgeConfig config, BridgeServiceHost serviceHost)
     {
-        super(eventHost);
+        super(serviceHost);
         if (config == null) throw new IllegalArgumentException("bridge configuration object may not be null");
         this.config = config;
     }

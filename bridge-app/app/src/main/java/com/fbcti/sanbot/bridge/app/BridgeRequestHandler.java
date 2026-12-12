@@ -342,6 +342,8 @@ public final class BridgeRequestHandler
                     return commandAudioVolume(request);
                 if (BridgeProtocol.ACTION_MUTE.equals(request.action))
                     return commandAudioMute(request);
+                if (BridgeProtocol.ACTION_MODE.equals(request.action))
+                    return commandAudioMode(request);
                 if (BridgeProtocol.ACTION_PLAY.equals(request.action))
                     return commandAudioPlay(request);
                 if (BridgeProtocol.ACTION_RECORD.equals(request.action))
@@ -2162,8 +2164,8 @@ public final class BridgeRequestHandler
      * }
      * @endcode
      * The @c channel1, @c channel2... properties specify the audio channels to mute or unmute.
-     * Supported channels are @c system, @c music, @c alarm, @c notification, @c tts and @c mic,
-     * unsupported channels are ignored. Use @c true to mute and @c false to unmute. The payload
+     * Supported channels are @c system, @c music, @c alarm, @c notification and @c tts.
+     * Unsupported channels are ignored. Use @c true to mute and @c false to unmute. The payload
      * must contain at least one valid channel to mute or unmute.
      *
      * @param   request         bridge command request to handle
@@ -2175,17 +2177,17 @@ public final class BridgeRequestHandler
         // Get request properties from JSON payload.
         JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
 
-        // Create a map specifying channels and their requested volumes.
+        // Create a map specifying channels and their requested mute states.
         Map<AudioChannel, Boolean> audioChannels = new HashMap<>();
         if (payload != null)
         {
             for (Map.Entry<String, JsonElement> entry : payload.entrySet())
             {
                 AudioChannel audioChannel = AudioChannel.fromType(entry.getKey());
-                if ((audioChannel == null) || (audioChannel == AudioChannel.NONE)) continue;
+                if ((audioChannel == null) || (audioChannel == AudioChannel.NONE) || (audioChannel == AudioChannel.MIC)) continue;
 
-                Boolean volume = ValueUtils.toBoolean(entry.getValue());
-                if (volume != null) audioChannels.put(audioChannel, volume);
+                Boolean mute = ValueUtils.toBoolean(entry.getValue());
+                if (mute != null) audioChannels.put(audioChannel, mute);
             }
         }
 
@@ -2194,6 +2196,36 @@ public final class BridgeRequestHandler
 
         // Call Android audio unit method.
         return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().setMute(audioChannels));
+    }
+
+    /**
+     * Handles a request to set the audio mode.
+     *
+     * The @e command:audio:mode request is forwarded to the Android audio unit. The payload for
+     * the request is
+     * @code{.json}
+     * {
+     *      mode: (mandatory) one of [none, in, out, inout],
+     * }
+     * @endcode
+     *
+     * @param   request         bridge command request to handle
+     *
+     * @return  JsonResponse instance containing operation result
+     */
+    @NonNull
+    private JsonResponse commandAudioMode(@NonNull BridgeRequest request)
+    {
+        // Get request properties from JSON payload.
+        JsonObject payload = JsonUtils.toJsonObject(request.payload, new JsonObject());
+        String mode = StringUtils.trim(JsonUtils.getString(payload, "mode"));
+
+        // Convert string mode to AudioMode enumerator value. Return error response if not valid.
+        BridgeService.AudioMode audioMode = BridgeService.AudioMode.fromName(mode);
+        if (audioMode == null) invalidProperty(request, "mode", mode);
+
+        // Call Android audio unit method.
+        return JsonResponse.bridgeResult(request, service.setAudioMode(audioMode));
     }
 
     /**
@@ -2244,7 +2276,7 @@ public final class BridgeRequestHandler
         else return missingProperty(request, "url or filename");
 
         // Call audio unit method.
-        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startPlayback(audioSource, audioType, audioChannel));
+        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startMediaPlayback(audioSource, audioType, audioChannel));
     }
 
     /**

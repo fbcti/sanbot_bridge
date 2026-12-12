@@ -4,7 +4,6 @@
  */
 package com.fbcti.sanbot.bridge.robot.unit;
 
-import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.MediaPlayer;
@@ -13,14 +12,15 @@ import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 
 import com.fbcti.sanbot.bridge.BuildConfig;
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeService.AudioMode;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.MediaResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeAudioManager;
 import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
 import com.fbcti.sanbot.bridge.robot.media.AudioChannel;
-import com.fbcti.sanbot.bridge.robot.media.AudioProperties;
+import com.fbcti.sanbot.bridge.robot.media.AudioFormat;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.CommonUtils;
@@ -31,6 +31,7 @@ import com.fbcti.sanbot.bridge.util.StringUtils;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.net.Socket;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -47,13 +48,24 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Manages Sanbot SDK camera operations.
  *
- * This class extends the abstract BridgeUnit class to provide access to the audio playback feature
- * of the Android audio player through the Android AudioManager API, and the audio recording feature
- * of the Sanbot HD camera through the SanbotCameraManager instance that owns the Sanbot
- * @c HDCameraManager API instance.
+ * This class extends the abstract BridgeUnit class to provide access to the Android speaker through
+ * the Android AudioManager API, and the Sanbot microphone through the SanbotCameraManager instance
+ * that owns the Sanbot @c HDCameraManager API instance. Local audio files can be played and live
+ * audio can be streamed to the speaker, captured audio can be streamed to audio clients or can be
+ * recorded locally.
  *
- * @version     1.1.001unfinished
- * @date        5 Dec 2026
+ * Only the PCM audio format is suported. The microphone always audio as a single channel (mono), at
+ * a rate of 8000 samples per second, using 16 bits per sample. The audio player supports playing
+ * both mono and stereo audio, and sample rates up to 48000 samples per second.
+ *
+ * For each audio client an AudioCapure instance is created that queues captured audio. A thread
+ * created by the WebSocketTransport class retrieves audio frames from the queue and send it to the
+ * client. A dedicated AudioCapture instance is created for recording audio. Since each AudioCapture
+ * instance manages its own queue audio a slow consumer can not block other consumers from taking
+ * frames from the queue.
+ *
+ * @version     1.1.001
+ * @date        14 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
@@ -106,64 +118,72 @@ public final class BridgeAudioUnit extends BridgeUnit
     /** Android media player used for audio playback. */
     private MediaPlayer mediaPlayer;
 
-    /** Incoming PCM chunks waiting to be written to the speaker. */
-    private final ArrayDeque<byte[]> liveAudioFrames = new ArrayDeque<>();
-
-    /** Total PCM bytes waiting in the live playback queue. */
-    private int liveAudioQueuedBytes;
-
-    /** Worker that owns the live playback audio track. */
-    private Thread liveAudioWriter;
-
     /** Bridge audio manager providing record audio capabilities, */
     private BridgeAudioManager bridgeAudioManager = null;
 
     /** Map specifying cached volume for each audio stream type. */
     private final Map<Integer, Integer> volume = new HashMap<>();
 
-    /** List of active live audio streams. */
-    private final Set<AudioCapture> audioCaptures = new CopyOnWriteArraySet<>();
+    /** Audio mode supplied by the bridge service. */
+    private AudioMode audioMode = AudioMode.NONE;
 
-    /** Number of dropped frames in live audio streams. */
-    private final AtomicLong audioStreamDroppedFrames = new AtomicLong();
+    /** Dedicated audio capture for audio recording. */
+    private AudioCapture recordingCapture;
 
-    /** Flag specifying if live autio stream is muted. */
-    private boolean audioStreamMute = false;
+    /** Audio captures for live audio streaming. */
+    private final Set<AudioCapture> streamingCaptures = new CopyOnWriteArraySet<>();
+
+    /** Active thread responsible for recording audio from the microphone. */
+    private Thread recordAudioThread = null;
+
+    /** Active thread responsible for playing audio through the speaker. */
+    private Thread playAudioThread;
+
+    /** Latest completed recording data, or @c null if no recording has completed yet. */
+    private byte[] audioRecording = null;
 
     /** Current audio playback state data. */
     private final AudioPlayback audioPlayback = new AudioPlayback();
 
-    /** Active background audio recording thread, or @c null if no recording is running. */
-    private Thread recordingThread = null;
+    /** Incoming audio data waiting to be played. */
+    private final ArrayDeque<byte[]> audioPlaybackQueue = new ArrayDeque<>();
 
-    /** Capture for the current or most recent recording. */
-    private AudioCapture recordingCapture;
+    /** Total bytes waiting in the playback queue. */
+    private int audioPlaybackQueueBytes;
 
-    /** Latest completed recording data, or @c null if no recording has completed yet. */
-    private byte[] audioData = null;
+    /** Socket supplying on which audio data is received. */
+    private Socket audioSocket;
+
+    /** Active output track, used to pause a pending write when playback is stopped. */
+    private AudioTrack audioTrack;
+
+    /** Number of dropped frames in live audio streams. */
+    private final AtomicLong audioStreamDroppedFrames = new AtomicLong();
 
     /** Flag indicating that shutdown is in progress. */
     private boolean shuttingDown = false;
 
-    /***********************************************************************************************
-     * CONSTRUCTORS
-     **********************************************************************************************/
+    //region *** CONSTRUCTORS ***
 
     /**
      * Creates a new SanbotAudioUnit instance.
      *
      * The base class constructor is called to copy the callback host to a member variable.
      *
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      */
-    public BridgeAudioUnit(BridgeEventHost eventHost)
+    public BridgeAudioUnit(BridgeServiceHost serviceHost)
     {
-        super(eventHost);
+        super(serviceHost);
     }
+
+    //endregion
+
+    //region *** PUBLIC METHODS ***
 
     /**
      * @name    Audio Unit Operations
@@ -203,10 +223,9 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Mutes or unmutes the specified audio stream(s).
+     * Mutes or unmutes the specified audio output streams.
      *
-     * For all specified streams except the microphone stream muteStream() is called to mute or
-     * unmute the audio on that stream. For the microphone stream muteMicrophone() is called.
+     * The Bridge service handles microphone muting through its audio mode.
      *
      * @param   channels    map specifying audio channels with their requested mute/unmute state
      *
@@ -225,10 +244,8 @@ public final class BridgeAudioUnit extends BridgeUnit
         {
             AudioChannel channel = entry.getKey();
             Boolean mute = entry.getValue();
-            if ((channel == null) || (channel == AudioChannel.NONE) || (mute == null)) continue;
-
-            if (channel == AudioChannel.MIC) muteMicrophone(mute);
-            else if (muteStream(channel.id(), mute) == false) fails.add(channel.type());
+            if ((channel == null) || (channel == AudioChannel.NONE) || (channel == AudioChannel.MIC) || (mute == null)) continue;
+            if (muteStream(channel.id(), mute) == false) fails.add(channel.type());
         }
         if (fails.isEmpty() == false)
         {
@@ -241,9 +258,9 @@ public final class BridgeAudioUnit extends BridgeUnit
     /**
      * Retrieves the volume for a single audio stream or all audio streams.
      *
-     * @param   streamType      audio stream for which to retrieve volume
+     * @param   channels        list of audio channels for which to retrieve volume
      *
-     * If @p streamType equals @c null the volume for all supported audio streams is returned.
+     * If @p channels equals @c null the volume for all supported audio streams is returned.
      *
      * @return  DataResult instance containing operation result
      *
@@ -271,28 +288,30 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Starts playing audio using the Android media player
+     * Starts playing a local audio file or remote audio stream using the Android media player
      *
      * The Android media player is released if currently in use, and a new media player is created.
      * If the audio source is an URL, it is directly assigned to the media player. If the source is
      * a local audio file, the absolute path of the file is retrieved before assigning the file to
      * the media player. Preparing the media player is done in a separate thread to make sure the
-     * main thread is not blocked. When preparing is complete an event is thrown, the handler for
-     * this event requests the media player to start playing.
+     * main thread is not blocked. When the media player is prepared an event is thrown, the handler
+     * for this event requests the media player to start playing.
      *
      * @param   source          audio source
      * @param   sourceType      audio source type (local file or URL)
-     * @param   streamType      audio stream on which to play audio, or @c null to use default
+     * @param   channel         audio channel on which to play audio, or @c null to use default
      *
      * @return  DataResult instance containing operation result
      */
     @NonNull
-    public synchronized DataResult startPlayback(String source, int sourceType, AudioChannel channel)
+    public synchronized DataResult startMediaPlayback(String source, int sourceType, AudioChannel channel)
     {
         if (shuttingDown) return DataResult.notavailable("audio unit is shutting down");
+        if (!audioMode.allowsOutput())
+            return DataResult.failure(BridgeResult.Code.NOT_READY, "audio mode does not allow media playback");
 
         // If audio is being recorded playing audio is not allowed.
-        if (recordingThread != null || bridgeAudioManager == null || !bridgeAudioManager.isAudioAvailable())
+        if ((recordAudioThread != null) || (bridgeAudioManager == null) || (bridgeAudioManager.isAudioAvailable() == false))
             return DataResult.notavailable("audio device is busy recording audio");
 
         // Set default stream type if stream type is not specified.
@@ -329,7 +348,7 @@ public final class BridgeAudioUnit extends BridgeUnit
                 @Override
                 public void onPrepared(MediaPlayer mediaPlayer)
                 {
-                    handlePlaybackPrepared(mediaPlayer);
+                    mediaPlayerReady(mediaPlayer);
                 }
             });
 
@@ -338,7 +357,7 @@ public final class BridgeAudioUnit extends BridgeUnit
                 @Override
                 public void onCompletion(MediaPlayer mediaPlayer)
                 {
-                    handlePlaybackFinished(mediaPlayer, AudioPlayback.Status.COMPLETED);
+                    mediaPlaybackFinished(mediaPlayer, AudioPlayback.Status.COMPLETED);
                 }
             });
 
@@ -347,7 +366,7 @@ public final class BridgeAudioUnit extends BridgeUnit
                 @Override
                 public boolean onError(MediaPlayer mediaPlayer, int type, int data)
                 {
-                    handlePlaybackFinished(mediaPlayer, AudioPlayback.Status.ERROR);
+                    mediaPlaybackFinished(mediaPlayer, AudioPlayback.Status.ERROR);
                     return true;
                 }
             });
@@ -365,16 +384,17 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Starts recording audio using the Sanbot audio recorder.
+     * Starts recording audio to a local audio file.
      *
      * If the recording is to be saved, at least 150% of the estimated WAV file size must be
-     * available. If this is not the case an error response is returned. Since audio recording is a
-     * asynchronous operation, this method starts audio recording in a worker thread and exits
-     * immediately. Recording ends if either the maximum audio length has been reached or a request
-     * to stop recording is received.
+     * available. If this is not the case an error response is returned. A dedicated AudioCapture
+     * instance is created and the worker thread that retrieves data from this capture and write it
+     * to file is started. Recording ends if either the maximum audio length has been reached or a
+     * request to stop recording is received.
      *
      * @param   filename        name of audio file, or @c null if file should not be saved
      * @param   duration        maximum recording duration in seconds, or 0 for default duration
+     *
      * @return  DataResult instance specifying operation result
      */
     @NonNull
@@ -386,13 +406,13 @@ public final class BridgeAudioUnit extends BridgeUnit
         if (audioPlayback.isAvailable() == false) return DataResult.notavailable("audio device is busy playing audio");
 
         // The worker may not have started yet.
-        if (recordingThread != null) return DataResult.notavailable("audio device is busy recording audio");
+        if (recordAudioThread != null) return DataResult.notavailable("audio device is busy recording audio");
 
         // Return if in emulator mode.
         if (unitStatus == UnitStatus.EMULATED) return DataResult.emulated();
 
         // Return error response if camera manager is not available.
-        if (bridgeAudioManager == null || !bridgeAudioManager.isAudioAvailable())
+        if ((bridgeAudioManager == null) || (bridgeAudioManager.isAudioAvailable() == false))
             return setError(BridgeResult.Code.NOT_READY, "audio_record_failed", "Sanbot audio recording not available");
 
         // Set default duration if duration is 0.
@@ -403,13 +423,13 @@ public final class BridgeAudioUnit extends BridgeUnit
         // available.
         if (filename != null)
         {
-            long estimatedBytes = AudioProperties.WAV_HEADER_SIZE + (long)AudioProperties.PCM_BYTES_PER_SECOND * seconds;
+            long estimatedBytes = AudioFormat.WAV_HEADER_SIZE + (long)AudioFormat.PCM_BYTES_PER_SECOND * seconds;
             Boolean spaceAvailable = FileUtils.checkAvailableSpace( Environment.getExternalStorageDirectory(), estimatedBytes, 150);
             if (spaceAvailable == null) return DataResult.failure("storage_space_compute_error");
             if (spaceAvailable == false) return DataResult.failure("storage_space_insufficient");
         }
 
-        // Open the microphone now so the command can report any error before starting the worker.
+        // Creates a dedciate AudioCapture instance.
         AudioCapture capture = bridgeAudioManager.openAudioStream(true, null, null);
         if (capture == null)
         {
@@ -419,14 +439,18 @@ public final class BridgeAudioUnit extends BridgeUnit
                 : setError(error);
         }
 
-        Thread worker = new Thread(() -> runRecording(capture, seconds, filename), "AudioRecording");
-        audioData = null;
+        // Create and start worker thread.
+        Thread worker = new Thread(() -> recordAudio(capture, seconds, filename), "AudioRecording");
+        audioRecording = null;
         recordingCapture = capture;
-        recordingThread = worker;
-        try { worker.start(); }
+        recordAudioThread = worker;
+        try
+        {
+            worker.start();
+        }
         catch (RuntimeException e)
         {
-            recordingThread = null;
+            recordAudioThread = null;
             capture.close();
             return setError(BridgeResult.Code.FAILURE, "audio_record_failed", e.getClass().getSimpleName());
         }
@@ -435,9 +459,9 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Stops all audio operations.
+     * Stops audio playback and recording.
      *
-     * Both audio playback and audio recording are stopped.
+     * Both audio playback and audio recording are stopped. Audio streaming is not stopped.
      *
      * @return  DataResult instance specifying operation result
      */
@@ -454,7 +478,7 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Rettuns the list of available audio recordingd.
+     * Rettuns the list of available audio recordings.
      *
      * The list of files with a name containing the audio file extension in the script directory is
      * retrieved.
@@ -469,7 +493,7 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Retrieves audio data.
+     * Retrieves an audio recording.
      *
      * If a file name is specified the audio file with the specified name is returned if available.
      * If no file name is specified the cached audio data is returned if available,
@@ -485,7 +509,7 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Remove a single audio recording or all audio recordings.
+     * Removes a single audio recording or all audio recordings.
      *
      * @param   filename        name of audio file to remove, or @c null to remove all audio files
      *
@@ -512,6 +536,87 @@ public final class BridgeAudioUnit extends BridgeUnit
             BridgeLog.warning(TAG, "Failed to remove audio file " + filename, e);
             return DataResult.failure("failed to remove audio file", e.getMessage());
         }
+    }
+
+    /**
+     * Starts live audio capture.
+     *
+     * The SanbotCameraManager instance is requested to open the stream and return an AudioCapture
+     * instance for the stream. The AudioCapture instance is added to the list of active audio
+     * captures before checking it is still open. If closed, it is removed from the list again.
+     *
+     * The WebSocket transport class is responsible for retrieving audio data from the AudioCapture
+     * instance and send it so the client(s).
+     *
+     * @return  AudioCapture instance, or @c null audio capture is unavailable
+     */
+    @Nullable
+    public synchronized AudioCapture startLiveCapture()
+    {
+        if (shuttingDown || (bridgeAudioManager == null)) return null;
+
+        boolean muted = (audioMode.allowsInput() == false);
+        AudioCapture capture = bridgeAudioManager.openAudioStream(muted, audioStreamDroppedFrames, new AudioCapture.CloseListener()
+        {
+            @Override
+            public void onClosed(AudioCapture capture)
+            {
+                streamingCaptures.remove(capture);
+            }
+        });
+
+        // Add capture to active captures. By adding it first and removing it again if not open the
+        // the integrity of the registry is guaranteed if another thread closes the capture.
+        if (capture == null) return null;
+        streamingCaptures.add(capture);
+        if (capture.isOpen()) return capture;
+        streamingCaptures.remove(capture);
+        return null;
+    }
+
+    /**
+     * Plays audio data received on the specified socket through the speaker.
+     *
+     * The received audio data is added to the playback queue. A new playback thread is started if
+     * not already active, and the thread is notified new audio data has arrived on the queue.
+     *
+     * @param   socket          WebSocket client supplying the audio
+     * @param   format          audio format negotiated by client
+     * @param   pcm             signed 16-bit little-endian audio samples
+     */
+    public synchronized void playLiveAudio(Socket socket, AudioFormat format, byte[] pcm)
+    {
+        // Exit if not ready to playd audio.
+        if ((shuttingDown) || (audioMode.allowsOutput() == false) || (androidAudioManager == null) || (socket.isClosed())) return;
+
+        // Exit if audio data can not be played.
+        int queueLimit = format.getSampleRate()*format.bytesPerFrame()/2;
+        if ((pcm.length == 0) || (pcm.length % format.bytesPerFrame() != 0) || (pcm.length > queueLimit)) return;
+
+        // Check if an audio writer worker thread is already active. If data received from another
+        // client is being played stop that playback.
+        if (playAudioThread != null)
+        {
+            if ((audioSocket != null) && (audioSocket != socket) && (audioSocket.isClosed())) stopLivePlayback();
+            if ((audioSocket != socket) || (playAudioThread.isInterrupted())) return;
+        }
+
+        // Remove oldest data in queue if there is not enough room for newly recevied data.
+        while (audioPlaybackQueueBytes + pcm.length > queueLimit)
+            audioPlaybackQueueBytes -= audioPlaybackQueue.removeFirst().length;
+        audioPlaybackQueue.addLast(pcm);
+        audioPlaybackQueueBytes += pcm.length;
+
+        // Start new playback thread if thread is not already active.
+        if (playAudioThread == null)
+        {
+            audioSocket = socket;
+            playAudioThread = new Thread(() -> playLiveAudio(format), "live audio playback");
+            playAudioThread.start();
+        }
+
+        // Notify threads new audio has arrived in the queue.
+        notifyAll();
     }
 
     /** @} */
@@ -549,8 +654,8 @@ public final class BridgeAudioUnit extends BridgeUnit
         }
         if (recordingCapture != null) recordingCapture.close();
         recordingCapture = null;
-        audioData = null;
-        recordingThread = null;
+        audioRecording = null;
+        recordAudioThread = null;
         unitStatus = UnitStatus.STARTED;
 
         logStatus();
@@ -570,61 +675,33 @@ public final class BridgeAudioUnit extends BridgeUnit
         {
             shuttingDown = true;
             unitStatus = UnitStatus.SHUTDOWN;
-            liveStreams = new ArrayList<>(audioCaptures);
+            liveStreams = new ArrayList<>(streamingCaptures);
         }
         for (AudioCapture stream : liveStreams) stream.close();
         stopAudio();
         synchronized (this)
         {
-            audioData = null;
-            recordingThread = null;
+            audioRecording = null;
+            recordAudioThread = null;
             recordingCapture = null;
         }
     }
 
-    /** Opens a microphone capture for a streaming client. */
-    @Nullable
-    public synchronized AudioCapture startLiveAudio()
-    {
-        if (shuttingDown || (bridgeAudioManager == null)) return null;
-
-        AudioCapture capture = bridgeAudioManager.openAudioStream(audioStreamMute,
-            audioStreamDroppedFrames, audioCaptures::remove);
-        if (capture == null) return null;
-        audioCaptures.add(capture);
-        if (capture.isOpen()) return capture;
-        audioCaptures.remove(capture);
-        return null;
-    }
-
     /**
-     * Queues a remote PCM chunk for live speaker playback.
+     * Sets the audio status.
      *
-     * The speaker worker writes each chunk in full. Older queued chunks are discarded if the
-     * queue fills, so a slow output cannot build up an unlimited playback delay.
+     * If the requested audio mode no longer allows playing audio stopPlayback() is called to stop
+     * playing. Each AudioCapture instance is muted if the requesdted mode does not allow audio
+     * input.
      *
-     * @param   sequence        packet sequence number
-     * @param   captureTime     capture timestamp in milliseconds
-     * @param   pcm             mono signed 16-bit little-endian PCM samples
+     * @param   mode            requested audio mode
      */
-    public synchronized void receiveAudio(int sequence, long captureTime, byte[] pcm)
+    public synchronized void setAudioMode(@NonNull AudioMode mode)
     {
-        if (shuttingDown || (androidAudioManager == null) || (pcm == null) || (pcm.length == 0)
-            || (pcm.length % AudioProperties.PCM_BYTES_PER_FRAME != 0)
-            || (pcm.length > AudioProperties.PCM_QUEUE_LIMIT_BYTES)) return;
-
-        if (liveAudioWriter != null && liveAudioWriter.isInterrupted()) return;
-
-        while (liveAudioQueuedBytes + pcm.length > AudioProperties.PCM_QUEUE_LIMIT_BYTES)
-            liveAudioQueuedBytes -= liveAudioFrames.removeFirst().length;
-        liveAudioFrames.addLast(pcm);
-        liveAudioQueuedBytes += pcm.length;
-        if (liveAudioWriter == null)
-        {
-            liveAudioWriter = new Thread(this::playLiveAudio, "live audio playback");
-            liveAudioWriter.start();
-        }
-        notifyAll();
+        boolean stopOutput = ((audioMode.allowsOutput()) && (mode.allowsOutput() == false));
+        audioMode = mode;
+        if (stopOutput) stopPlayback();
+        for (AudioCapture capture : streamingCaptures) capture.setMuted(!mode.allowsInput());
     }
 
     /**
@@ -638,12 +715,12 @@ public final class BridgeAudioUnit extends BridgeUnit
     {
         Map<String, Object> data = super.buildStatusData();
         data.put("audioVolume", buildAudioVolumeData());
-        data.put("audioStreamClients", audioCaptures.size());
+        data.put("audioStreamClients", streamingCaptures.size());
         data.put("audioStreamDroppedFrames", audioStreamDroppedFrames.get());
         data.put("audioPlayback", audioPlayback.buildStatusData());
         Map<String, Object> recordingData = new LinkedHashMap<>();
-        recordingData.put("status", (recordingThread != null) ? "recording" : "idle");
-        recordingData.put("storedByteCount", (audioData != null) ? audioData.length : 0);
+        recordingData.put("status", (recordAudioThread != null) ? "recording" : "idle");
+        recordingData.put("storedByteCount", (audioRecording != null) ? audioRecording.length : 0);
         if (recordingCapture != null) recordingData.put("frameBuffer", recordingCapture.buildStatusData());
         data.put("audioRecording", recordingData);
         return data;
@@ -666,9 +743,9 @@ public final class BridgeAudioUnit extends BridgeUnit
         return data;
     }
 
-    /***********************************************************************************************
-     * PRIVATE METHODS
-     **********************************************************************************************/
+    //endregion
+
+    //region *** PRIVATE METHODS ***
 
     /**
      * Retrieves the volume for the specified audio streams.
@@ -719,12 +796,6 @@ public final class BridgeAudioUnit extends BridgeUnit
         return ((newVolume != null) && (newVolume == targetVolume)) ? newVolume : null;
     }
 
-    private void muteMicrophone(boolean mute)
-    {
-        audioStreamMute = mute;
-        for (AudioCapture stream : audioCaptures) stream.setMuted(mute);
-    }
-
     /**
      * Mutes or unmutes the specified audio stream.
      *
@@ -757,136 +828,14 @@ public final class BridgeAudioUnit extends BridgeUnit
         return (((currentVolume != null) && (targetVolume == currentVolume)) || (setStreamVolume(streamType, targetVolume) != null));
     }
 
-
     /**
-     * Stops audio playback.
+     * Handles notification that the Android media player is ready.
      *
-     * Releases the Android media player and the live PCM output track.
+     * If playing audio is allowed the media player is started, if not it is released.
      *
-     * @return  this method always returns @c true
+     * @param   player          Android @c MediaPlayer instance that raised the callback
      */
-    private synchronized boolean stopPlayback()
-    {
-        releaseMediaPlayer(mediaPlayer);
-        if (liveAudioWriter != null) liveAudioWriter.interrupt();
-        liveAudioFrames.clear();
-        liveAudioQueuedBytes = 0;
-        BridgeLog.debug(TAG, "Audio playback stopped");
-        return true;
-    }
-
-    /** Writes queued PCM to the speaker and releases the track when playback stops. */
-    private void playLiveAudio()
-    {
-        Thread writer = Thread.currentThread();
-        AudioTrack track = null;
-        try
-        {
-            int minBufferSize = AudioTrack.getMinBufferSize(AudioProperties.PCM_SAMPLE_RATE_HZ,
-                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            if (minBufferSize <= 0) throw new IllegalStateException("PCM output format unavailable");
-
-            int bufferSize = AudioProperties.PCM_BYTES_PER_SECOND * LIVE_PLAYBACK_BUFFER_MS / 1000;
-            track = new AudioTrack(DEFAULT_AUDIO_CHANNEL, AudioProperties.PCM_SAMPLE_RATE_HZ,
-                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                Math.max(minBufferSize, bufferSize), AudioTrack.MODE_STREAM);
-            if (track.getState() != AudioTrack.STATE_INITIALIZED)
-                throw new IllegalStateException("PCM output could not be initialized");
-            track.play();
-
-            while (!writer.isInterrupted())
-            {
-                byte[] pcm;
-                synchronized (this)
-                {
-                    while (liveAudioFrames.isEmpty() && !writer.isInterrupted()) wait();
-                    if (writer.isInterrupted()) break;
-                    pcm = liveAudioFrames.removeFirst();
-                    liveAudioQueuedBytes -= pcm.length;
-                }
-
-                int offset = 0;
-                while (offset < pcm.length && !writer.isInterrupted())
-                {
-                    int written = track.write(pcm, offset, pcm.length - offset);
-                    if (written <= 0) throw new IllegalStateException("PCM output write failed with code " + written);
-                    offset += written;
-                }
-            }
-        }
-        catch (InterruptedException e)
-        {
-            writer.interrupt();
-        }
-        catch (RuntimeException e)
-        {
-            if (!writer.isInterrupted()) BridgeLog.warning(TAG, "Live audio playback failed", e);
-        }
-        finally
-        {
-            try
-            {
-                if (track != null) track.release();
-            }
-            catch (RuntimeException e)
-            {
-                BridgeLog.warning(TAG, "Failed to release live audio output", e);
-            }
-            finally
-            {
-                synchronized (this)
-                {
-                    liveAudioFrames.clear();
-                    liveAudioQueuedBytes = 0;
-                    liveAudioWriter = null;
-                }
-            }
-        }
-    }
-
-    /**
-     * Stops audio recording.
-     *
-     * Closing the active capture wakes the recording worker. The method waits for the worker
-     * outside the unit lock so the worker can store the completed recording.
-     *
-     * @return  @c true if the recording worker stopped successfully
-     */
-    private boolean stopRecording()
-    {
-        final Thread workerThread;
-        final AudioCapture capture;
-        synchronized (this)
-        {
-            workerThread = recordingThread;
-            capture = recordingCapture;
-            if (workerThread == null)
-            {
-                BridgeLog.info(TAG, "Audio recording not active");
-                return true;
-            }
-        }
-
-        capture.close();
-
-        // Never wait while holding this monitor: the worker needs it to publish its final state.
-        if (waitForWorkerThreadStopped(workerThread) == false)
-        {
-            synchronized (this)
-            {
-                setError(BridgeResult.Code.FAILURE, "stop_recording_failed", null);
-            }
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * Handles notification that the active media player is prepared.
-     *
-     * @param   player          media player that raised the callback
-     */
-    private void handlePlaybackPrepared(MediaPlayer player)
+    private void mediaPlayerReady(MediaPlayer player)
     {
         Map<String, Object> eventData;
         try
@@ -894,6 +843,11 @@ public final class BridgeAudioUnit extends BridgeUnit
             synchronized (this)
             {
                 if ((player == null) || (mediaPlayer != player)) return;
+                if (audioMode.allowsOutput() == false)
+                {
+                    releaseMediaPlayer(player);
+                    return;
+                }
                 player.start();
                 audioPlayback.setStatus(AudioPlayback.Status.PLAYING);
                 eventData = audioPlayback.buildStatusData();
@@ -902,19 +856,19 @@ public final class BridgeAudioUnit extends BridgeUnit
         catch (RuntimeException e)
         {
             BridgeLog.warning(TAG, "Could not start prepared audio playback", e);
-            handlePlaybackFinished(player, AudioPlayback.Status.ERROR);
+            mediaPlaybackFinished(player, AudioPlayback.Status.ERROR);
             return;
         }
         publishEvent(BridgeProtocol.MODULE_AUDIO, BridgeProtocol.ACTION_PLAY, eventData);
     }
 
     /**
-     * Finalizes the active playback session and publishes its final status.
+     * Finalizes the active media playback session and publishes its final status.
      *
-     * @param   player          media player that raised the callback
+     * @param   player          Android @c MediaPlayer instance that raised the callback
      * @param   status          completed or error status
      */
-    private void handlePlaybackFinished(MediaPlayer player, AudioPlayback.Status status)
+    private void mediaPlaybackFinished(MediaPlayer player, AudioPlayback.Status status)
     {
         Map<String, Object> eventData;
         synchronized (this)
@@ -953,13 +907,13 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Reads microphone frames on the recording worker and publishes the completed WAV.
+     * Writes captured audio frames to a WAV file.
      *
-     * @param   capture         microphone capture opened by startRecording()
+     * @param   capture         dedicated AudioCapture instance for audio recording
      * @param   length          number of seconds of audio to record
-     * @param   filename        name of audio file, or @c null if file should not be saved
+     * @param   filename        name of WAV file, or @c null if file should not be saved
      */
-    private void runRecording(AudioCapture capture, int length, String filename)
+    private void recordAudio(AudioCapture capture, int length, String filename)
     {
         byte[] wavData = null;
         try
@@ -968,7 +922,7 @@ public final class BridgeAudioUnit extends BridgeUnit
             {
                 if (!activeCapture.isOpen()) return;
                 activeCapture.setMuted(false);
-                wavData = readRecording(activeCapture, length);
+                wavData = startRecording(activeCapture, length);
             }
             Map<String, Object> eventData = MapUtils.createMap("status", "completed", "size", wavData.length);
             if (filename != null)
@@ -982,20 +936,33 @@ public final class BridgeAudioUnit extends BridgeUnit
         {
             synchronized (this)
             {
-                if (recordingThread == Thread.currentThread())
+                if (recordAudioThread == Thread.currentThread())
                 {
-                    audioData = wavData;
-                    recordingThread = null;
+                    audioRecording = wavData;
+                    recordAudioThread = null;
                 }
             }
         }
     }
 
-    /** Consumes queued PCM until the capture closes or the recording duration expires. */
-    private byte[] readRecording(AudioCapture capture, int length)
+    /**
+     * Writes audio frames retrieved from the queue to a byte array.
+     *
+     * A output stream is created with empty bytes at the start to contain a WAV-header. While the
+     * dedicated AudioCapture instance for audio recording is open and still the maximum duration of
+     * the recording is not yet exceeded audio frames are retrieved from the queue and added to the
+     * byte array. Once recording has stopped, the WAV-header is inserted.
+     *
+     * @param   capture         dedicated AudioCapture instance for audio recording
+     * @param   length          maximum length of recording ins seconds
+     *
+     * @return  byte array containing WAV audio data
+     */
+    @NonNull
+    private byte[] startRecording(@NonNull AudioCapture capture, int length)
     {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        output.write(new byte[AudioProperties.WAV_HEADER_SIZE], 0, AudioProperties.WAV_HEADER_SIZE);
+        output.write(new byte[AudioFormat.WAV_HEADER_SIZE], 0, AudioFormat.WAV_HEADER_SIZE);
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(length);
         try
         {
@@ -1008,8 +975,73 @@ public final class BridgeAudioUnit extends BridgeUnit
             }
         }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        return writeWavHeader(output.toByteArray());
+
+        // Create byte array from output stream and insert WAV header.
+        byte[] recording = output.toByteArray();
+        writeWavHeader(recording);
+        return recording;
     }
+
+    /**
+     * Stops recording audio.
+     *
+     * Closing the active capture wakes the recording worker. The method waits for the worker
+     * outside the unit lock so the worker can store the completed recording.
+     *
+     * @return  @c true if the recording worker stopped successfully
+     */
+    private boolean stopRecording()
+    {
+        final Thread workerThread;
+        final AudioCapture capture;
+        synchronized (this)
+        {
+            workerThread = recordAudioThread;
+            capture = recordingCapture;
+            if (workerThread == null)
+            {
+                BridgeLog.info(TAG, "Audio recording not active");
+                return true;
+            }
+        }
+
+        capture.close();
+
+        // Never wait while holding this monitor: the worker needs it to publish its final state.
+        if (waitForRecordingThreadStopped(workerThread) == false)
+        {
+            synchronized (this)
+            {
+                setError(BridgeResult.Code.FAILURE, "stop_recording_failed", null);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Inserts a WAV header into a byte array containing audio data.
+     *
+     * @param  recording        byte array containing audio data
+     */
+    @NonNull
+    public void writeWavHeader(byte[] recording)
+    {
+        CommonUtils.copyStringToByteArray(recording, 0, "RIFF");
+        CommonUtils.copyIntToByteArray(recording, 4, recording.length - 8);
+        CommonUtils.copyStringToByteArray(recording, 8, "WAVE");
+        CommonUtils.copyStringToByteArray(recording, 12, "fmt ");
+        CommonUtils.copyIntToByteArray(recording, 16, 16);
+        CommonUtils.copyShortToByteArray(recording, 20, 1);
+        CommonUtils.copyShortToByteArray(recording, 22, AudioFormat.PCM_CHANNEL_COUNT);
+        CommonUtils.copyIntToByteArray(recording, 24, AudioFormat.PCM_SAMPLE_RATE_HZ);
+        CommonUtils.copyIntToByteArray(recording, 28, AudioFormat.PCM_BYTES_PER_SECOND);
+        CommonUtils.copyShortToByteArray(recording, 32, AudioFormat.PCM_BYTES_PER_FRAME);
+        CommonUtils.copyShortToByteArray(recording, 34, AudioFormat.PCM_BITS_PER_SAMPLE);
+        CommonUtils.copyStringToByteArray(recording, 36, "data");
+        CommonUtils.copyIntToByteArray(recording, 40, recording.length - AudioFormat.WAV_HEADER_SIZE);
+    }
+
 
     /**
      * Waits for the audio recording worker thread to stop.
@@ -1018,7 +1050,7 @@ public final class BridgeAudioUnit extends BridgeUnit
      *
      * @return  @c true if thread is stopped, @c false on error
      */
-    private boolean waitForWorkerThreadStopped(Thread workerThread)
+    private boolean waitForRecordingThreadStopped(Thread workerThread)
     {
         if (workerThread != null)
         {
@@ -1050,9 +1082,9 @@ public final class BridgeAudioUnit extends BridgeUnit
 
         synchronized (this)
         {
-            if ((audioData == null) || (audioData.length <= AudioProperties.WAV_HEADER_SIZE))
+            if ((audioRecording == null) || (audioRecording.length <= AudioFormat.WAV_HEADER_SIZE))
                 return MediaResult.failure(BridgeResult.Code.NOT_AVAILABLE, "no recorded audio available");
-             return MediaResult.success(audioData.clone(), toMimeType("WAV"));
+             return MediaResult.success(audioRecording.clone(), toMimeType("WAV"));
         }
     }
 
@@ -1083,7 +1115,7 @@ public final class BridgeAudioUnit extends BridgeUnit
 
             // Read file contents.
             byte[] wavData = FileUtils.readFile(audioFile);
-            if (wavData.length <= AudioProperties.WAV_HEADER_SIZE) throw new IOException(audioFile.getName() +  " does not contain audio data");
+            if (wavData.length <= AudioFormat.WAV_HEADER_SIZE) throw new IOException(audioFile.getName() +  " does not contain audio data");
 
             return MediaResult.success(wavData, toMimeType("WAV"));
         }
@@ -1095,7 +1127,7 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Save the audio data to a file.
+     * Saves audio data to a file.
      *
      * The file is saved in the directory specified by the @c AUDIO_DIRECTORY directory constant. If
      * that directory does not yet exist it is created.
@@ -1134,31 +1166,143 @@ public final class BridgeAudioUnit extends BridgeUnit
         }
     }
 
+
     /**
-     * Inserts a WAV header into a byte array containing audio data.
+     * Plays audio frames retrieved from live playback queue.
      *
-     * @param  recording        byte array containing audio data
+     * An Android @c AudioTrack instance is created to manage and play a single audio resource.
+     * While the worker thread running this method is not interrupted, audio frames are retrieved
+     * from the live playback queue and played.
      *
-     * The byte array represented by @p recording contains
+     * @param   format         audio format negotiated by client
      */
-    @NonNull
-    public static byte[] writeWavHeader(byte[] recording)
+    private void playLiveAudio(AudioFormat format)
     {
-        CommonUtils.copyStringToByteArray(recording, 0, "RIFF");
-        CommonUtils.copyIntToByteArray(recording, 4, recording.length - 8);
-        CommonUtils.copyStringToByteArray(recording, 8, "WAVE");
-        CommonUtils.copyStringToByteArray(recording, 12, "fmt ");
-        CommonUtils.copyIntToByteArray(recording, 16, 16);
-        CommonUtils.copyShortToByteArray(recording, 20, 1);
-        CommonUtils.copyShortToByteArray(recording, 22, AudioProperties.PCM_CHANNEL_COUNT);
-        CommonUtils.copyIntToByteArray(recording, 24, AudioProperties.PCM_SAMPLE_RATE_HZ);
-        CommonUtils.copyIntToByteArray(recording, 28, AudioProperties.PCM_BYTES_PER_SECOND);
-        CommonUtils.copyShortToByteArray(recording, 32, AudioProperties.PCM_BYTES_PER_FRAME);
-        CommonUtils.copyShortToByteArray(recording, 34, AudioProperties.PCM_BITS_PER_SAMPLE);
-        CommonUtils.copyStringToByteArray(recording, 36, "data");
-        CommonUtils.copyIntToByteArray(recording, 40, recording.length - AudioProperties.WAV_HEADER_SIZE);
-        return recording;
+        Thread writer = Thread.currentThread();
+        AudioTrack track = null;
+        try
+        {
+            int minBufferSize = format.minPlaybackBufferSize();
+            if (minBufferSize <= 0) throw new IllegalStateException("audio format unavailable");
+
+            int sampleRate = format.getSampleRate();
+            int bufferSize = sampleRate*LIVE_PLAYBACK_BUFFER_MS/1000*format.bytesPerFrame();
+
+            // Create Android AudioTrack.
+            track = new AudioTrack(DEFAULT_AUDIO_CHANNEL, sampleRate, format.channelMask(),
+                android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(minBufferSize, bufferSize), AudioTrack.MODE_STREAM);
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new IllegalStateException("PCM output could not be initialized");
+
+            // Starts the Android AudioTrack.
+            synchronized (this)
+            {
+                if (writer.isInterrupted()) return;
+                track.play();
+                audioTrack = track;
+            }
+
+            // While the worker thread is not interrupted retrieve the next audio frame from queue
+            // and write it to the AudioTrack.
+            while (writer.isInterrupted() == false)
+            {
+                byte[] pcm;
+                synchronized (this)
+                {
+                    // Wait until data is received on queue.
+                    while ((audioPlaybackQueue.isEmpty()) && (writer.isInterrupted() == false)) wait();
+                    if (writer.isInterrupted()) break;
+
+                    // Get first frame from and remove it from queue.
+                    pcm = audioPlaybackQueue.removeFirst();
+                    audioPlaybackQueueBytes -= pcm.length;
+                }
+
+                // Wtite frame to AudioTrack.
+                int offset = 0;
+                while ((offset < pcm.length) && (writer.isInterrupted() == false))
+                {
+                    int written = track.write(pcm, offset, pcm.length - offset);
+                    if (written <= 0) throw new IllegalStateException("audio output write failed with code " + written);
+                    offset += written;
+                }
+            }
+        }
+        catch (InterruptedException e)
+        {
+            writer.interrupt();
+        }
+        catch (RuntimeException e)
+        {
+            if (!writer.isInterrupted()) BridgeLog.warning(TAG, "Live audio playback failed", e);
+        }
+        finally
+        {
+            synchronized (this) { audioTrack = null; }
+            try
+            {
+                if (track != null) track.release();
+            }
+            catch (RuntimeException e)
+            {
+                BridgeLog.warning(TAG, "Failed to release live audio output", e);
+            }
+            finally
+            {
+                synchronized (this)
+                {
+                    audioPlaybackQueue.clear();
+                    audioPlaybackQueueBytes = 0;
+                    playAudioThread = null;
+                    audioSocket = null;
+                }
+            }
+        }
     }
+
+    /**
+     * Stops playing live audio.
+     *
+     * The worker thread responsible for playing live audio is interrupted, and the Android
+     * @c AudioTrack is paused.
+     */
+    private void stopLivePlayback()
+    {
+        audioSocket = null;
+        if (playAudioThread != null) playAudioThread.interrupt();
+        audioPlaybackQueue.clear();
+        audioPlaybackQueueBytes = 0;
+        if (audioTrack != null)
+        {
+            try
+            {
+                audioTrack.pause();
+                audioTrack.flush();
+            }
+            catch (RuntimeException e)
+            {
+                BridgeLog.warning(TAG, "Failed to flush live audio output", e);
+            }
+        }
+    }
+
+    /**
+     * Stops all audio playback.
+     *
+     * Releases the Android media player and stops playing live audio.
+     *
+     * @return  this method always returns @c true
+     */
+    private synchronized boolean stopPlayback()
+    {
+        releaseMediaPlayer(mediaPlayer);
+        stopLivePlayback();
+        BridgeLog.debug(TAG, "Audio playback stopped");
+        return true;
+    }
+
+    //endregion
+
+    //region *** CLASS AudioPlayback ***
 
     /**
      * Helper class for managing audio playback details.
@@ -1180,8 +1324,12 @@ public final class BridgeAudioUnit extends BridgeUnit
         /** Playback status. */
         private Status status = Status.IDLE;
 
+        /*******************************************************************************************
+         * PACKAGE-PRIVATE METHODS
+         ******************************************************************************************/
+
         /**
-         * Copies the specified values to member variable.
+         * Copies the specified values to member variables.
          *
          * @param   id          unique id for current playback operation
          * @param   source      audio source
@@ -1247,6 +1395,10 @@ public final class BridgeAudioUnit extends BridgeUnit
             else return MapUtils.createMap("status", status.name().toLowerCase());
         }
 
+        /*******************************************************************************************
+         * ENUMERATOR Status
+         ******************************************************************************************/
+
         /**
          * Enumerator specifying audio playback status.
          */
@@ -1259,4 +1411,6 @@ public final class BridgeAudioUnit extends BridgeUnit
             ERROR
         }
     }
+
+    //endregion
 }

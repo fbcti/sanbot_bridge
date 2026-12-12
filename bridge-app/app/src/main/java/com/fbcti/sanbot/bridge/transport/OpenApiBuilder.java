@@ -75,7 +75,8 @@ final class OpenApiBuilder
         new Endpoint("camera", "picture", "{\"camera\":\"sanbot\"}"),
         new Endpoint("camera", "face", "{\"index\":0}"),
         new Endpoint("audio", "volume", "{\"music\":50,\"tts\":75}", true),
-        new Endpoint("audio", "mute", "{\"mic\":true,\"music\":false}", true),
+        new Endpoint("audio", "mute", "{\"music\":true,\"tts\":false}", true),
+        new Endpoint("audio", "mode", "{\"mode\":\"in\"}", true),
         new Endpoint("audio", "play", "{\"channel\":\"music\",\"filename\":\"example.wav\"}", true),
         new Endpoint("audio", "record", "{\"duration\":5,\"save\":\"example.wav\"}"),
         new Endpoint("audio", "stop", "{}"),
@@ -248,8 +249,9 @@ final class OpenApiBuilder
         boolean audioCommand = (("command".equals(type)) && ("audio".equals(module)));
         boolean setsVolume = ((audioCommand) && ("volume".equals(action)));
         boolean setsMute = ((audioCommand) && ("mute".equals(action)));
-        if (setsVolume) operation.addProperty("description", "Set the volume for one or more streams. Use stream names as JSON keys with integers from 0 to 100. Supported streams are music, tts, system, alarm, voice_call, ring, and notification.");
-        if (setsMute) operation.addProperty("description", "Mute or unmute one or more streams. Use stream names as JSON keys with true to mute and false to unmute. Supported streams are music, tts, system, alarm, voice_call, ring, notification, and mic. Muting mic pauses live audio delivery while connections stay open.");
+        if (setsVolume) operation.addProperty("description", "Set the volume for music, tts, system, alarm, or notification. Use channel names as JSON keys with integers from 0 to 100.");
+        if (setsMute) operation.addProperty("description", "Mute or unmute music, tts, system, alarm, or notification. Use channel names as JSON keys with true to mute and false to unmute.");
+        if (audioCommand && "mode".equals(action)) operation.addProperty("description", "Set Bridge audio mode to none, in, out, or inout. Input controls live microphone delivery. Output controls speaker playback and text-to-speech.");
 
         if (publicEndpoint == false)
         {

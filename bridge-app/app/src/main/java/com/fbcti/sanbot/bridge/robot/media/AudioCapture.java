@@ -118,13 +118,13 @@ public final class AudioCapture implements AutoCloseable
         if (lastFrameCaptureTime > 0) interFrameTime += Math.max(0, frame.captureTime - lastFrameCaptureTime);
         lastFrameCaptureTime = frame.captureTime;
 
-        if (size > AudioProperties.PCM_QUEUE_LIMIT_BYTES)
+        if (size > AudioFormat.PCM_QUEUE_LIMIT_BYTES)
         {
             countDrops(1);
             return;
         }
         int drops = 0;
-        while (size > AudioProperties.PCM_QUEUE_LIMIT_BYTES - queuedBytes)
+        while (size > AudioFormat.PCM_QUEUE_LIMIT_BYTES - queuedBytes)
         {
             queuedBytes -= frames.removeFirst().pcm.length;
             drops++;

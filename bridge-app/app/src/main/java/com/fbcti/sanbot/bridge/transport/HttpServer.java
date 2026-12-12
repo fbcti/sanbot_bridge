@@ -24,8 +24,10 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -92,6 +94,9 @@ public final class HttpServer
     /** Client thread executor. */
     private ExecutorService clientExecutor;
 
+    /** Accepted sockets, including connections waiting for a worker. Guarded by this server. */
+    private final Set<Socket> clientSockets = new HashSet<>();
+
     /** Thread-safe flag specifying if server is running. */
     private final AtomicBoolean running = new AtomicBoolean(false);
 
@@ -156,7 +161,7 @@ public final class HttpServer
     /**
      * Stops the HTTP server if it is not already stopped.
      *
-     * The socket is closed, the client thread pool is shut down, and the server thread is stopped.
+     * Closes the listener and all accepted sockets, and interrupts the client handlers.
      */
     public void stop()
     {
@@ -170,12 +175,10 @@ public final class HttpServer
             closeServerSocket(serverSocket);
             serverSocket = null;
 
-            // Stop the client thread pool.
-            if (clientExecutor != null)
-            {
-                clientExecutor.shutdownNow();
-                clientExecutor = null;
-            }
+            // Closing the sockets also wakes handlers blocked on socket I/O.
+            for (Socket socket : clientSockets) closeClientSocket(socket);
+            clientSockets.clear();
+            if (clientExecutor != null) clientExecutor.shutdownNow();
             threadToJoin = serverThread;
         }
 
@@ -190,6 +193,22 @@ public final class HttpServer
             {
                 Thread.currentThread().interrupt();
             }
+        }
+    }
+
+    /** Waits for client handlers to finish after stop(), up to the supplied timeout. */
+    public boolean awaitClientHandlers(long timeoutMs)
+    {
+        ExecutorService executor;
+        synchronized (this) { executor = clientExecutor; }
+        try
+        {
+            return executor == null || executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -245,6 +264,7 @@ public final class HttpServer
             socket.setSoTimeout(ACCEPT_TIMEOUT_MS);
             synchronized (this)
             {
+                if (!running.get()) return;
                 serverSocket = socket;
             }
             host.onServerListening(listenerPort, WebSocketTransport.WS_CONTROL_PATH);
@@ -255,15 +275,24 @@ public final class HttpServer
                 {
                     // Accepts connection.
                     final Socket clientSocket = socket.accept();
+                    synchronized (this)
+                    {
+                        if (!running.get())
+                        {
+                            closeClientSocket(clientSocket);
+                            break;
+                        }
+                        clientSockets.add(clientSocket);
+                    }
                     try
                     {
                         executor.execute(() -> handleRequest(clientSocket));
                     }
                     catch (RejectedExecutionException e)
                     {
-                        // No more client threads available.
-                        host.appendTrafficLog("IN  rejected - HTTP worker pool is full");
                         closeClientSocket(clientSocket);
+                        synchronized (this) { clientSockets.remove(clientSocket); }
+                        if (running.get()) host.appendTrafficLog("IN  rejected - HTTP worker pool is full");
                     }
                 }
                 catch (SocketTimeoutException ignored)
@@ -346,6 +375,7 @@ public final class HttpServer
     {
         try
         {
+            if (!running.get()) return;
             socket.setTcpNoDelay(true);
             socket.setSoTimeout(REQUEST_READ_TIMEOUT_MS);
             BufferedInputStream inputStream = new BufferedInputStream(socket.getInputStream());
@@ -353,7 +383,7 @@ public final class HttpServer
             if (handleDiscoveryProbe(inputStream, outputStream, socket)) return;
 
             HttpRequest request = readRequest(inputStream);
-            if (request == null)
+            if (request == null || !running.get())
             {
                 return;
             }
@@ -379,6 +409,7 @@ public final class HttpServer
         finally
         {
             closeClientSocket(socket);
+            synchronized (this) { clientSockets.remove(socket); }
         }
     }
 

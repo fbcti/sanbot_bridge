@@ -256,7 +256,8 @@
                 if (message.type === 'audio-stop') {
                     const reasons = {
                         unauthorized: 'Bridge rejected the API key.',
-                        authorization_required: 'Bridge requires authorization.',
+                        audio_open_required: 'Bridge expected an audio:open request.',
+                        invalid_audio_format: 'Bridge cannot play the requested speaker format.',
                         audio_unavailable: 'Live microphone audio is unavailable on the Bridge.',
                         audio_stopped: 'The Bridge stopped the stream.'
                     };
@@ -264,20 +265,18 @@
                                message.reason !== 'audio_stopped');
                     return;
                 }
-                if (message.type !== 'audio-start' || session.ready || message.format !== 'pcm_s16le' ||
-                    message.sampleRate !== 8000 || message.channels !== 1 || message.bitsPerSample !== 16 ||
+                const microphone = message.microphone;
+                if (message.type !== 'audio-start' || session.ready || microphone?.format !== 'pcm_s16le' ||
+                    microphone.sampleRate !== 8000 || microphone.channels !== 1 || microphone.bitsPerSample !== 16 ||
                     message.headerBytes !== PACKET_HEADER_BYTES) {
                     throw new Error('Unsupported audio stream format.');
                 }
                 clearTimeout(session.timeout);
-                session.sampleRate = message.sampleRate;
+                session.sampleRate = microphone.sampleRate;
                 session.ready = true;
                 details.textContent = '8 kHz mono PCM · Missed chunks: 0';
                 details.hidden = false;
-                showStatus('Connected. Waiting for audio.');
-                session.timeout = setTimeout(() => {
-                    disconnect(session, 'The Bridge connected but sent no audio.', true);
-                }, 8000);
+                showStatus('Connected. Waiting for microphone audio.');
                 return;
             }
             if (!session.ready || !(data instanceof ArrayBuffer) ||
@@ -385,9 +384,9 @@
             session.socket = socket;
             socket.onopen = () => {
                 if (active !== session) return;
-                showStatus('Authorizing…');
+                showStatus('Opening audio…');
                 socket.send(JSON.stringify({
-                    type: 'command', module: 'bridge', action: 'authorize', data: { key }
+                    type: 'command', module: 'audio', action: 'open', data: { key }
                 }));
             };
             socket.onmessage = event => handleMessage(session, event.data);

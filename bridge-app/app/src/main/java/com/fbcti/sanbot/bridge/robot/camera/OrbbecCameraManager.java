@@ -11,7 +11,7 @@ import android.support.annotation.Nullable;
 import android.util.Range;
 
 import com.fbcti.sanbot.bridge.BuildConfig;
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeCameraManager;
@@ -220,7 +220,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
     private FrameListener frameListener;
 
     /** Callback host to which to publish bridge unit events. */
-    private final BridgeEventHost eventHost;
+    private final BridgeServiceHost serviceHost;
 
     /** Flag specifying if OpenNI API is initialized. */
     private boolean openNIInitialized = false;
@@ -238,15 +238,15 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      *
      * The base class constructor is called to copy the event host to a member variable.
      *
-     * @param   eventHost       callback host to which to forward camera manager events
+     * @param   serviceHost     callback host to which to forward camera manager events
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
+     * The @p eventHost parameter represents an implementation of the BridgeServiceHost interface that
      * allows this class to forward camera manager events to be published by the BridgeService
      * instance.
      */
-    public OrbbecCameraManager(BridgeEventHost eventHost)
+    public OrbbecCameraManager(BridgeServiceHost serviceHost)
     {
-        this.eventHost = eventHost;
+        this.serviceHost = serviceHost;
     }
 
     //endregion
@@ -1825,7 +1825,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         data.put("sensor", stream.captureMode.sensorType.name());
         data.put("capture", StringUtils.unknownIfBlank(stream.captureMode.id));
         data.put("decode", StringUtils.unknownIfBlank(stream.decodeMode.id));
-        eventHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_opened", data));
+        serviceHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_opened", data));
     }
 
     /**
@@ -1851,7 +1851,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             data.put("frameCount", videoFrameCount);
             data.put("averageRate", 1000*videoFrameCount/duration + "fps");
         }
-        eventHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_closed", data));
+        serviceHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_closed", data));
     }
 
     /**

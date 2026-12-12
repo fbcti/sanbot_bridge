@@ -16,29 +16,34 @@ This document is the complete reference for the REST and WebSocket API implement
 - REST `POST` requests accept a direct data object or an envelope containing an optional `id` and nested `data` object.
 - REST media endpoints return binary data. Successful media requests on `/json` return a JSON metadata frame followed by one binary frame. Live audio uses the dedicated `/audio` WebSocket.
 
-## AudioStream POC
+## Audio WebSocket
 
 Connect to `ws://<robot-ip>:8088/audio` and send this text message as the first frame, within five seconds of connecting. Use the configured Bridge API key.
 
 ```json
-{"type":"command","module":"bridge","action":"authorize","data":{"key":"<api-key>"}}
+{"type":"command","module":"audio","action":"open","data":{"key":"<api-key>","format":{"sampleRate":48000,"channels":2}}}
 ```
 
-Successful authorization starts capture and returns a text frame describing the audio.
+The optional `data.format` object requests the speaker format. Its fields default independently to 8000 Hz and one channel. The Bridge accepts integer speaker rates from 8000 through 48000 Hz and one or two channels, subject to Android playback support. The microphone always sends 8000 Hz mono. A successful open returns both accepted formats:
 
 ```json
-{"type":"audio-start","format":"pcm_s16le","sampleRate":8000,"channels":1,"bitsPerSample":16,"headerBytes":12}
+{
+  "type": "audio-start",
+  "headerBytes": 12,
+  "microphone": {"format":"pcm_s16le","sampleRate":8000,"channels":1,"bitsPerSample":16},
+  "speaker": {"format":"pcm_s16le","sampleRate":48000,"channels":2,"bitsPerSample":16}
+}
 ```
 
-Each binary message begins with a 32-bit unsigned sequence number and a 64-bit Unix timestamp in milliseconds, both in network byte order. The remaining bytes are signed little-endian PCM. Use sequence gaps to detect dropped chunks. If a listener's queue fills, Bridge drops that listener's oldest queued chunks to keep latency bounded.
+Each binary message begins with a 32-bit unsigned sequence number and a 64-bit Unix timestamp in milliseconds, both in network byte order. The remaining bytes contain whole frames of signed 16-bit little-endian PCM. Stereo samples are interleaved left, right. Client-to-robot frames can contain up to 4096 bytes including the header. Use sequence gaps to detect dropped microphone chunks.
 
-Close the socket to stop listening. Bridge may send an `audio-stop` text frame with a `reason` such as `unauthorized`, `audio_unavailable`, or `audio_stopped`. The POC supports four simultaneous audio connections on Sanbot hardware. The socket carries microphone audio over plain WebSocket and is intended for a trusted LAN.
+Close the socket to stop the session. The Bridge may send an `audio-stop` response with a reason such as `audio_open_required`, `unauthorized`, `invalid_audio_format`, `audio_unavailable`, or `audio_stopped`. Up to four clients can listen simultaneously. The first client to send PCM while output is enabled owns live speaker playback until it disconnects, playback stops, or the mode disables output. PCM from other clients is ignored while the speaker has an owner.
 
-Use `command:audio:mute` with `{"mic": true}` to pause microphone audio delivery for all listeners or `{"mic": false}` to resume it. Listener connections stay open.
+Use `command:audio:mode` to control live microphone delivery. Modes `in` and `inout` deliver audio. Modes `out` and `none` pause delivery while listener connections stay open.
 
 ## WebSocket authorization model
 
-Every WebSocket client must authorize before using Bridge. The authorization `level` controls what the client may do: `read` permits non-command traffic, `module` permits commands only for the module named by `uses`, and `full` permits commands for every module. Only one active client may hold `full` access; `read` and `module` access are not exclusive.
+Clients on `/json` authorize with `bridge:authorize`. The authorization `level` controls what the client may do: `read` permits non-command traffic, `module` permits commands only for the module named by `uses`, and `full` permits commands for every module. Only one active client may hold `full` access; `read` and `module` access are not exclusive.
 
 The `provides` and `uses` fields have separate meanings. `provides` registers an external module implemented by the client, making that connection the destination for requests to the module and the only connection allowed to publish its responses and events. Only one active connection ma provide a given module. `uses` grants module-scoped command access without registering the client as a provider, so multiple clients may use the same module.
 
@@ -871,7 +876,7 @@ The Sanbot camera unit is responsible for updating the active camera parameters 
 
 ### command:audio:volume
 
-Instructs the robot to set the volume for one or more audio chanels. The payload for this request is
+Mutes or unmutes one or more volume-controlled output channels. For example:
 ```json
 {
   "<channel1>": volume,
@@ -887,12 +892,24 @@ Instructs the robot to set the volume for one or more audio chanels. The payload
 
 ```json
 {
-  "<channel1>": true/false,
-  "<channel2>": true/false,
-  ...
+  "music": true,
+  "tts": false
 }
 ```
-Supported channels are `system`, `music`, `alarm`, `notification`, `tts` and "mic", unsupported channels are ignored. Use `true` to mute and `false` to unmute. The payload must contain at least one valid channel to mute or unmute.
+Supported channels are `system`, `music`, `alarm`, `notification`, and `tts`. Use `true` to mute and `false` to unmute. Unsupported channels are ignored. If no valid entry remains, the Bridge returns `406`.
+
+### command:audio:mode
+
+Sets the Bridge-wide audio mode. Send `{"mode":"in"}` as the request data, or as the JSON body of `POST /v1/command/audio/mode`.
+
+| Mode | Live microphone | Speaker playback and TTS |
+| --- | --- | --- |
+| `none` | Paused | Disabled |
+| `in` | Enabled | Disabled |
+| `out` | Paused | Enabled |
+| `inout` | Enabled | Enabled |
+
+The Bridge starts in `inout`. A successful response includes the applied mode in `data.result.mode`. A missing or invalid mode returns `400`. Disabling output stops current playback and requests cancellation of TTS. Existing audio WebSockets stay open when a mode pauses microphone delivery.
 
 ### command:audio:play
 Instructs the robot to start playing audio from a URL or local audio file. The payload for this request is

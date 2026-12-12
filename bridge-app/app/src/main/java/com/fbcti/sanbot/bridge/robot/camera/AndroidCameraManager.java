@@ -12,7 +12,7 @@ import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 
 import com.fbcti.sanbot.bridge.BuildConfig;
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeCameraManager;
@@ -154,7 +154,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
     private final List<CaptureMode> captureModes = new ArrayList<>();
 
     /** Callback host to which to publish bridge unit events. */
-    private final BridgeEventHost eventHost;
+    private final BridgeServiceHost serviceHost;
 
     /** Current camera status. */
     private volatile CameraStatus cameraStatus = CameraStatus.NOT_INITIALIZED;
@@ -169,15 +169,15 @@ public final class AndroidCameraManager implements BridgeCameraManager
      *
      * The base class constructor is called to copy the event host to a member variable.
      *
-     * @param   eventHost       callback host to which to forward camera manager events
+     * @param   serviceHost     callback host to which to forward camera manager events
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
+     * The @p eventHost parameter represents an implementation of the BridgeServiceHost interface that
      * allows this class to forward camera manager events to be published by the BridgeService
      * instance.
      */
-    public AndroidCameraManager(BridgeEventHost eventHost)
+    public AndroidCameraManager(BridgeServiceHost serviceHost)
     {
-        this.eventHost = eventHost;
+        this.serviceHost = serviceHost;
     }
 
     //endregion
@@ -1192,7 +1192,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
         data.put("timestamp", stream.openTime);
         data.put("capture", StringUtils.unknownIfBlank(stream.captureMode.id));
         data.put("decode", StringUtils.unknownIfBlank(stream.decodeMode.id));
-        eventHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_opened", data));
+        serviceHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_opened", data));
     }
 
     /**
@@ -1217,7 +1217,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
             data.put("frameCount", videoFrameCount);
             data.put("averageRate", 1000*videoFrameCount/duration + "fps");
         }
-        eventHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_closed", data));
+        serviceHost.publishEvent(BridgeEvent.create(BridgeProtocol.MODULE_CAMERA, "stream_closed", data));
     }
 
     /**

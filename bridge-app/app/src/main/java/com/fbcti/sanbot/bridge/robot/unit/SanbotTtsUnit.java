@@ -7,7 +7,7 @@ package com.fbcti.sanbot.bridge.robot.unit;
 import android.support.annotation.NonNull;
 
 import com.fbcti.sanbot.bridge.BuildConfig;
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.mapping.SanbotMappings;
@@ -61,15 +61,15 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
      * to member variables.
      *
      * @param   config          persistent bridge configuration
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
-     * instance.
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to set the audio stream mode and to forward bridge unit events to be
+     * published by the BridgeService instance.
      */
-    public SanbotTtsUnit(BridgeConfig config, BridgeEventHost eventHost)
+    public SanbotTtsUnit(BridgeConfig config, BridgeServiceHost serviceHost)
     {
-        super(config, eventHost);
+        super(config, serviceHost);
     }
 
     //endregion
@@ -191,7 +191,7 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
      * string specifying a unique utterance id for this request.
      */
     @Override
-    protected DataResult speechStart(String text, Map<String, Object> params)
+    protected DataResult startSpeech(String text, Map<String, Object> params)
     {
         // Exit if emulator mode is active.
         if (BuildConfig.EMULATOR_MODE) return DataResult.emulated("00000000-0000-0000-0000-000000000000");
@@ -214,7 +214,7 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
      * @return  DataResult instance specifying operation result
      */
     @Override
-    protected DataResult speechStop()
+    protected DataResult stopSpeech()
     {
         // Exit if emulator mode is active.
         if (BuildConfig.EMULATOR_MODE) return DataResult.emulated();

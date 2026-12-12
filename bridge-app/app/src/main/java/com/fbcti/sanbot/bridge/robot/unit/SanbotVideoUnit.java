@@ -11,7 +11,7 @@ import android.os.Environment;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.MediaResult;
@@ -126,15 +126,15 @@ public final class SanbotVideoUnit extends BridgeUnit
      * Creates a new SanbotVideoUnit instance.
      *
      * @param   context         Android context used to send recorder broadcasts
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      */
-    public SanbotVideoUnit(@NonNull Context context, BridgeEventHost eventHost)
+    public SanbotVideoUnit(@NonNull Context context, BridgeServiceHost serviceHost)
     {
-        super(eventHost);
+        super(serviceHost);
         this.context = context.getApplicationContext();
         unitStatus = UnitStatus.STARTED;
     }

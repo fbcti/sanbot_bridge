@@ -521,10 +521,6 @@
                 <button class="ghost" id="checkStatus">Check Status</button>
                 <a class="link-btn ghost" id="openFeed" href="#" target="_blank" rel="noopener">Open Feed Tab</a>
             </div>
-            <div class="button-row" role="group" aria-label="Live microphone audio">
-                <button class="secondary" type="button" data-audio-mute="true">Mute Live Audio</button>
-                <button class="secondary" type="button" data-audio-mute="false">Unmute Live Audio</button>
-            </div>
         </div>
     </section>
 
@@ -550,10 +546,8 @@
             <strong>How It Works</strong>
             <ul>
                 <li>The preview uses <span class="inline-code">/v1/stream/camera/video</span> with the API key in the query string.</li>
-                <li>The WAV audio stream is exposed at <span class="inline-code">/v1/stream/camera/audio</span> with the API key in the query string.</li>
-                <li>A recorded WAV file can be fetched from <span class="inline-code">/v1/media/camera/audio?duration=3000</span>.</li>
-                <li>The image button fetches <span class="inline-code">/v1/media/camera/image</span> with the API key header.</li>
-                <li>The face button fetches <span class="inline-code">/v1/media/camera/face</span> with the API key header when you want the latest cached face image.</li>
+                <li>Use the <a href="audio-console.html">Audio Console</a> to listen to the live microphone stream. Fetch saved WAV recordings from <span class="inline-code">/v1/media/audio/get</span>.</li>
+                <li>The image and face buttons fetch <span class="inline-code">/v1/media/camera/image</span> and <span class="inline-code">/v1/media/camera/face</span> with the API key in the query string.</li>
                 <li>Camera configuration is available through <span class="inline-code">/v1/command/camera/config</span> in the REST and WebSocket consoles.</li>
                 <li>The status button reads <span class="inline-code">/status</span> and shows the raw <span class="inline-code">code</span>/<span class="inline-code">data</span> JSON response envelope below.</li>
                 <li>If the robot IP changes, update the Bridge URL field first.</li>
@@ -577,7 +571,6 @@
     const placeholder = document.getElementById('placeholder');
     const viewerStatus = document.getElementById('viewerStatus');
     const statusOutput = document.getElementById('statusOutput');
-    const audioMuteButtons = document.querySelectorAll('[data-audio-mute]');
     const refreshFaceButton = document.getElementById('refreshFace');
     const openFeed = document.getElementById('openFeed');
     let lastCaptureUrl = '';
@@ -636,33 +629,12 @@
             const response = await fetch(`${buildBaseUrl()}/status`);
             const json = await response.json();
             statusOutput.textContent = JSON.stringify(json, null, 2);
-            viewerStatus.textContent = isSuccessResponse(json)
+            viewerStatus.textContent = response.ok && isSuccessResponse(json)
                 ? 'Bridge ready'
                 : bridgeErrorMessage(json);
         } catch (error) {
             statusOutput.textContent = String(error);
             viewerStatus.textContent = 'Status failed';
-        }
-    }
-
-    async function requestAudioMute(mute) {
-        audioMuteButtons.forEach((button) => { button.disabled = true; });
-        statusOutput.textContent = mute ? 'Muting live audio…' : 'Unmuting live audio…';
-        try {
-            const response = await fetch(`${buildBaseUrl()}/v1/command/audio/mute`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKeyInput.value.trim() },
-                body: JSON.stringify({ mic: mute })
-            });
-            const payload = await response.json();
-            if (!response.ok || !isSuccessResponse(payload)) {
-                throw new Error(bridgeErrorMessage(payload));
-            }
-            statusOutput.textContent = mute ? 'Live audio muted.' : 'Live audio unmuted.';
-        } catch (error) {
-            statusOutput.textContent = `Audio mute request failed. ${error.message}`;
-        } finally {
-            audioMuteButtons.forEach((button) => { button.disabled = false; });
         }
     }
 
@@ -709,7 +681,7 @@
     }
 
     function isSuccessResponse(payload) {
-        return payload && payload.type === 'response' && Number(payload.code) === 0;
+        return payload && payload.type === 'response' && payload.code === 200;
     }
 
     function bridgeErrorMessage(payload) {
@@ -750,9 +722,6 @@
     document.getElementById('refreshImage').addEventListener('click', refreshImage);
     refreshFaceButton.addEventListener('click', refreshFace);
     document.getElementById('checkStatus').addEventListener('click', checkStatus);
-    audioMuteButtons.forEach((button) => {
-        button.addEventListener('click', () => requestAudioMute(button.dataset.audioMute === 'true'));
-    });
     baseUrlInput.addEventListener('input', updateDerivedUrls);
     apiKeyInput.addEventListener('input', updateDerivedUrls);
 

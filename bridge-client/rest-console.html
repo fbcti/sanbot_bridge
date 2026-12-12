@@ -959,7 +959,7 @@
         const cameraProperties = { camera };
         const channel = {
             type: "string",
-            enum: ["music", "tts", "system", "alarm", "voice_call", "ring", "notification"]
+            enum: ["music", "tts", "system", "alarm", "notification"]
         };
         const channels = { type: "string" };
         const ledProperties = {
@@ -1054,16 +1054,21 @@
 
         const volumePercent = { type: "integer", minimum: 0, maximum: 100 };
         const volumeByChannel = Object.fromEntries(channel.enum.map((name) => [name, volumePercent]));
-        const muteByChannel = Object.fromEntries([...channel.enum, "mic"].map((name) => [name, boolean]));
+        const muteByChannel = Object.fromEntries(channel.enum.map((name) => [name, boolean]));
         addPost("command", "audio", "volume", "Set volume for one or more audio channels", {
             ...object(volumeByChannel, [], "Set each channel's volume as a percentage of its maximum."),
             minProperties: 1,
             example: { music: 50, tts: 75 }
         }, true);
         addPost("command", "audio", "mute", "Mute or unmute one or more audio channels", {
-            ...object(muteByChannel, [], "Use true to mute and false to unmute. Muting mic pauses live audio delivery while connections stay open."),
+            ...object(muteByChannel, [], "Use true to mute and false to unmute."),
             minProperties: 1,
-            example: { mic: true, music: false }
+            example: { music: true, tts: false }
+        }, true);
+        addPost("command", "audio", "mode", "Set the Bridge audio mode", {
+            ...object({ mode: { type: "string", enum: ["none", "in", "out", "inout"] } }, ["mode"],
+                "Input controls live microphone delivery. Output controls speaker playback and text-to-speech."),
+            example: { mode: "in" }
         }, true);
         addPost("command", "audio", "play", "Play audio", ref("MediaPlayRequest"), true);
         addPost("command", "audio", "record", "Record audio", flexibleObject({

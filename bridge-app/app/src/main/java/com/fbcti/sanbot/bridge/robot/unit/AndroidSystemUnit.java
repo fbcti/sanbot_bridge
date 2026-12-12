@@ -7,7 +7,7 @@ package com.fbcti.sanbot.bridge.robot.unit;
 import android.os.Environment;
 import android.support.annotation.NonNull;
 
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.FileUtils;
@@ -52,15 +52,15 @@ public final class AndroidSystemUnit extends BridgeUnit
      *
      * The base class constructor is called to copy the callback host to a member variable.
      *
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      */
-    public AndroidSystemUnit(BridgeEventHost eventHost)
+    public AndroidSystemUnit(BridgeServiceHost serviceHost)
     {
-        super(eventHost);
+        super(serviceHost);
     }
 
     //endregion

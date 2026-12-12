@@ -29,6 +29,7 @@ import com.fbcti.sanbot.bridge.robot.mapping.SanbotMappings;
 import com.fbcti.sanbot.bridge.robot.camera.OrbbecCameraManager;
 import com.fbcti.sanbot.bridge.robot.camera.SanbotCameraManager;
 import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
+import com.fbcti.sanbot.bridge.robot.media.AudioFormat;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidCameraUnit;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidSystemUnit;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidTtsUnit;
@@ -147,6 +148,12 @@ public class BridgeService extends BindBaseService
     /** Delay before starting a new service instance after a restart request. */
     private static final long SERVICE_RESTART_DELAY_MS = 250L;
 
+    /** Maximum time to wait for network handlers from the Android lifecycle callback. */
+    private static final long SHUTDOWN_REQUEST_WAIT_MS = 1000L;
+
+    /** Interval for checking whether deferred unit shutdown can proceed. */
+    private static final long SHUTDOWN_RECHECK_MS = 100L;
+
     /** Maximum time to wait for a response to an outbound request. */
     private static final long OUTBOUND_REQUEST_TIMEOUT_MS = 10000L;
 
@@ -164,6 +171,9 @@ public class BridgeService extends BindBaseService
 
     /** Thread-save integer specifying bridge service IP port. */
     private volatile Integer bridgeIpPort = 0;
+
+    /** Current audio mode. */
+    private AudioMode audioMode = AudioMode.INOUT;
 
     /** HTTP server that handles REST requests and WebSocket upgrades. */
     private HttpServer httpServer;
@@ -267,7 +277,7 @@ public class BridgeService extends BindBaseService
     private final AndroidSystemUnit.ScreenHost androidScreenHost = new AndroidScreenHost();
 
     /** Executor for callback methods requesting an event to be published. */
-    private final BridgeEventHost bridgeEventHost = new EventHost();
+    private final BridgeServiceHost serviceHost = new ServiceHost();
 
     /**
      * @}
@@ -356,9 +366,8 @@ public class BridgeService extends BindBaseService
     /**
      * Called when the bridge service is destroyed.
      *
-     * The bridge units and camera units are shut down, WebSocket sessions are closed and the HTTP
-     * server is stopped before calling the base class @c %onDestroy() method. If required, the
-     * service is restarted after being destroyed.
+     * Stops network traffic before shutting down the bridge units. If handlers are still running
+     * after the shutdown wait, the units are released after the handlers exit.
      */
     @Override
     public void onDestroy()
@@ -373,6 +382,47 @@ public class BridgeService extends BindBaseService
         // Unregister connectivity receiver.
         unregisterConnectivityEventListener();
 
+        if (monitorExecutor != null)
+        {
+            monitorExecutor.shutdownNow();
+            monitorExecutor = null;
+        }
+
+        HttpServer server = stopHttpServer();
+        webSocketTransport.closeAllSessions(true);
+
+        // Wait without holding the service lock that active requests may need.
+        boolean handlersStopped = ((server == null) || (server.awaitClientHandlers(SHUTDOWN_REQUEST_WAIT_MS)));
+        if (handlersStopped) shutdownBridgeResources();
+        else BridgeLog.warning(TAG, "Waiting for active requests before releasing bridge units");
+
+        if (BuildConfig.EMULATOR_MODE == false) super.onDestroy();
+
+        if (handlersStopped) scheduleRestartAfterShutdown();
+        else finishDeferredShutdown(server);
+    }
+
+    /**
+     * Finishes teardown once the remaining network handlers have returned.
+     *
+     * @param   server          HTTP server that handles REST requests
+     */
+    private void finishDeferredShutdown(@NonNull HttpServer server)
+    {
+        if (server.awaitClientHandlers(0) == false)
+        {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> finishDeferredShutdown(server), SHUTDOWN_RECHECK_MS);
+            return;
+        }
+        shutdownBridgeResources();
+        scheduleRestartAfterShutdown();
+    }
+
+    /**
+     * Releases units and camera managers after network handlers have stopped.
+     */
+    private synchronized void shutdownBridgeResources()
+    {
         // Shut down bridge units.
         shutdownBridgeUnit(androidSystemUnit);
         androidSystemUnit = null;
@@ -413,21 +463,13 @@ public class BridgeService extends BindBaseService
 
         // Release home alarm listener.
         enableHomeAlarmDetection(false);
+    }
 
-        // Close WebsocketSessions and stop HTTP server.
-        webSocketTransport.closeAllSessions(true);
-        stopHttpServer();
-
-        // Shut down health monitor executor.
-        if (monitorExecutor != null)
-        {
-            monitorExecutor.shutdownNow();
-            monitorExecutor = null;
-        }
-
-        // Call super class method only if running in true robot mode.
-        if (BuildConfig.EMULATOR_MODE == false) super.onDestroy();
-
+    /**
+     * Schedules a requested service restart after resources have been released.
+     */
+    private void scheduleRestartAfterShutdown()
+    {
         if (restartAfterDestroy)
         {
             final Context context = getApplicationContext();
@@ -640,6 +682,26 @@ public class BridgeService extends BindBaseService
         // Call Sanbot SDK method.
         logCall("SystemManager.getBatteryStatus");
         return DataResult.success(SanbotMappings.toBatteryStatus(systemManager.getBatteryStatus()));
+    }
+
+    /**
+     * Sets the audio mode.
+     *
+     * The method for setting the audio mode is called for the text-to-speech and audio units, and
+     * the @c audioMode member varaible is updated.
+     *
+     * @return  DataResult instance containing operation result
+     */
+    synchronized DataResult setAudioMode(@NonNull AudioMode mode)
+    {
+        // Set audio mode for units that use audio devices.
+        if (bridgeTtsUnit != null) bridgeTtsUnit.setAudioMode(mode);
+        if (bridgeAudioUnit != null) bridgeAudioUnit.setAudioMode(mode);
+
+        // Set audio mode.
+        audioMode = mode;
+
+        return DataResult.success();
     }
 
     /**
@@ -865,7 +927,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized AndroidCameraManager getAndroidCameraManager()
     {
-        if (androidCameraManager == null) androidCameraManager = new AndroidCameraManager(bridgeEventHost);
+        if (androidCameraManager == null) androidCameraManager = new AndroidCameraManager(serviceHost);
         return androidCameraManager;
     }
 
@@ -880,7 +942,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized OrbbecCameraManager getOrbbecCameraManager()
     {
-        if (orbbecCameraManager == null) orbbecCameraManager = new OrbbecCameraManager(bridgeEventHost);
+        if (orbbecCameraManager == null) orbbecCameraManager = new OrbbecCameraManager(serviceHost);
         return orbbecCameraManager;
     }
 
@@ -895,7 +957,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotCameraManager getSanbotCameraManager()
     {
-        if (sanbotCameraManager == null) sanbotCameraManager = new SanbotCameraManager(bridgeEventHost);
+        if (sanbotCameraManager == null) sanbotCameraManager = new SanbotCameraManager(serviceHost);
         return sanbotCameraManager;
     }
 
@@ -907,7 +969,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized AndroidSystemUnit getAndroidSystemUnit()
     {
-        if (androidSystemUnit == null) androidSystemUnit = new AndroidSystemUnit(bridgeEventHost);
+        if (androidSystemUnit == null) androidSystemUnit = new AndroidSystemUnit(serviceHost);
         return androidSystemUnit;
     }
 
@@ -919,7 +981,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotMotionUnit getSanbotMotionUnit()
     {
-        if (sanbotMotionUnit == null) sanbotMotionUnit = new SanbotMotionUnit(bridgeEventHost);
+        if (sanbotMotionUnit == null) sanbotMotionUnit = new SanbotMotionUnit(serviceHost);
         return sanbotMotionUnit;
     }
 
@@ -931,7 +993,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotLedUnit getSanbotLedUnit()
     {
-        if (sanbotLedUnit == null) sanbotLedUnit = new SanbotLedUnit(bridgeEventHost);
+        if (sanbotLedUnit == null) sanbotLedUnit = new SanbotLedUnit(serviceHost);
         return sanbotLedUnit;
     }
 
@@ -943,7 +1005,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotFaceUnit getSanbotFaceUnit()
     {
-        if (sanbotFaceUnit == null) sanbotFaceUnit = new SanbotFaceUnit(bridgeEventHost);
+        if (sanbotFaceUnit == null) sanbotFaceUnit = new SanbotFaceUnit(serviceHost);
         return sanbotFaceUnit;
     }
 
@@ -955,7 +1017,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotSensorUnit getSanbotSensorUnit()
     {
-        if (sanbotSensorUnit == null) sanbotSensorUnit = new SanbotSensorUnit(config, bridgeEventHost);
+        if (sanbotSensorUnit == null) sanbotSensorUnit = new SanbotSensorUnit(config, serviceHost);
         return sanbotSensorUnit;
     }
 
@@ -967,7 +1029,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized AndroidCameraUnit getAndroidCameraUnit()
     {
-        if (androidCameraUnit == null) androidCameraUnit = new AndroidCameraUnit(getApplicationContext(), config, bridgeEventHost);
+        if (androidCameraUnit == null) androidCameraUnit = new AndroidCameraUnit(getApplicationContext(), config, serviceHost);
         return androidCameraUnit;
     }
 
@@ -979,7 +1041,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized OrbbecCameraUnit getOrbbecCameraUnit()
     {
-        if (orbbecCameraUnit == null) orbbecCameraUnit = new OrbbecCameraUnit(getApplicationContext(), config, bridgeEventHost);
+        if (orbbecCameraUnit == null) orbbecCameraUnit = new OrbbecCameraUnit(getApplicationContext(), config, serviceHost);
         return orbbecCameraUnit;
     }
 
@@ -991,7 +1053,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotCameraUnit getSanbotCameraUnit()
     {
-        if (sanbotCameraUnit == null) sanbotCameraUnit = new SanbotCameraUnit(getApplicationContext(), config, bridgeEventHost);
+        if (sanbotCameraUnit == null) sanbotCameraUnit = new SanbotCameraUnit(getApplicationContext(), config, serviceHost);
         return sanbotCameraUnit;
     }
 
@@ -1028,7 +1090,8 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized BridgeAudioUnit getBridgeAudioUnit()
     {
-        if (bridgeAudioUnit == null) bridgeAudioUnit = new BridgeAudioUnit(bridgeEventHost);
+        if (bridgeAudioUnit == null)
+            bridgeAudioUnit = new BridgeAudioUnit(serviceHost);
         return bridgeAudioUnit;
     }
 
@@ -1040,8 +1103,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotVideoUnit getSanbotVideoUnit()
     {
-        if (sanbotVideoUnit == null)
-            sanbotVideoUnit = new SanbotVideoUnit(getApplicationContext(), bridgeEventHost);
+        if (sanbotVideoUnit == null) sanbotVideoUnit = new SanbotVideoUnit(getApplicationContext(), serviceHost);
         return sanbotVideoUnit;
     }
 
@@ -1060,8 +1122,8 @@ public class BridgeService extends BindBaseService
         {
             final Context context = getApplicationContext();
             bridgeTtsUnit = AndroidTtsUnit.TTS_NAME.equals(config.getTtsName())
-                ? new AndroidTtsUnit(context, config, bridgeEventHost)
-                : new SanbotTtsUnit(config, bridgeEventHost);
+                ? new AndroidTtsUnit(context, config, serviceHost)
+                : new SanbotTtsUnit(config, serviceHost);
             bridgeTtsUnit.init(getSanbotSpeechManager());
         }
         return bridgeTtsUnit;
@@ -1077,7 +1139,7 @@ public class BridgeService extends BindBaseService
     {
         if (sanbotAsrUnit == null)
         {
-            sanbotAsrUnit = new SanbotAsrUnit(config, bridgeEventHost);
+            sanbotAsrUnit = new SanbotAsrUnit(config, serviceHost);
             sanbotAsrUnit.init(getSanbotSpeechManager());
         }
         return sanbotAsrUnit;
@@ -1091,7 +1153,7 @@ public class BridgeService extends BindBaseService
     @NonNull
     synchronized SanbotZigbeeUnit getSanbotZigbeeUnit()
     {
-        if (sanbotZigbeeUnit == null) sanbotZigbeeUnit = new SanbotZigbeeUnit(config, bridgeEventHost);
+        if (sanbotZigbeeUnit == null) sanbotZigbeeUnit = new SanbotZigbeeUnit(config, serviceHost);
         return sanbotZigbeeUnit;
     }
 
@@ -1104,7 +1166,7 @@ public class BridgeService extends BindBaseService
     synchronized ExternalModulesUnit getExternalModulesUnit()
     {
         if (externalModulesUnit == null) externalModulesUnit =
-            new ExternalModulesUnit(getApplicationContext(), bridgeEventHost, new Host());
+            new ExternalModulesUnit(getApplicationContext(), serviceHost);
         return externalModulesUnit;
     }
 
@@ -1164,7 +1226,7 @@ public class BridgeService extends BindBaseService
     {
         return instance;
     }
-    
+
     //endregion
 
     //region *** PRIVATE METHODS ***
@@ -1321,6 +1383,8 @@ public class BridgeService extends BindBaseService
      */
     private synchronized void activateRobotRuntime()
     {
+        if (running.get() == false) return;
+
         // Create and start HTTP server if not already active.
         ensureHttpServer();
         bridgeIpAddress = getLocalIpAddress();
@@ -1436,6 +1500,9 @@ public class BridgeService extends BindBaseService
         // Initialize external modules unit.
         getExternalModulesUnit().init();
 
+        // Sets the initial audio mode.
+        setAudioMode(audioMode);
+
         BridgeLog.info(TAG, "All bridge units started...");
     }
 
@@ -1495,8 +1562,9 @@ public class BridgeService extends BindBaseService
                 // If bridge service is not running the health monitor can't be started.
                 if (running.get() == false) return;
 
-                boolean listenerMissing = ((httpServer == null) || (httpServer.isListening() == false));
-                if (listenerMissing) ensureHttpServer();
+                HttpServer server;
+                synchronized (BridgeService.this) { server = httpServer; }
+                if ((server == null) || (server.isListening() == false)) ensureHttpServer();
 
                 ensureMainActivityVisible();
             }
@@ -1681,14 +1749,20 @@ public class BridgeService extends BindBaseService
 
     /**
      * Stops the HTTP server if it exists.
+     *
+     * @return the stopped server so its handlers can be drained, or @c null if it did not exist
      */
-    private synchronized void stopHttpServer()
+    @Nullable
+    private HttpServer stopHttpServer()
     {
-        if (httpServer != null)
+        HttpServer server;
+        synchronized (this)
         {
-            httpServer.stop();
+            server = httpServer;
             httpServer = null;
         }
+        if (server != null) server.stop();
+        return server;
     }
 
     /**
@@ -1804,6 +1878,7 @@ public class BridgeService extends BindBaseService
     private JsonResponse routeBridgeRequest(BridgeRequest request)
     {
         if (request == null) return JsonResponse.error(null, JsonResponse.CODE_BAD_REQUEST, "no request data");
+        if (!running.get()) return JsonResponse.error(request, BridgeResponse.CODE_SERVICE_UNAVAILABLE, "bridge is stopping");
 
         try
         {
@@ -1811,6 +1886,7 @@ public class BridgeService extends BindBaseService
 
             synchronized (requestLock)
             {
+                if (running.get() == false) return JsonResponse.error(request, BridgeResponse.CODE_SERVICE_UNAVAILABLE, "bridge is stopping");
                 if (BridgeProtocol.TYPE_INFO.equals(request.type))
                     return bridgeRequestHandler.handleInfoRequest(request);
                 if (BridgeProtocol.TYPE_QUERY.equals(request.type))
@@ -1864,6 +1940,7 @@ public class BridgeService extends BindBaseService
 
         synchronized (requestLock)
         {
+            if (running.get() == false) return MediaResponse.create(request, BridgeResponse.CODE_SERVICE_UNAVAILABLE, "bridge is stopping");
             return bridgeRequestHandler.handleMediaRequest(request);
         }
     }
@@ -2240,16 +2317,39 @@ public class BridgeService extends BindBaseService
 
     //endregion
     
-    //region *** CLASS EventHost ***
+    //region *** CLASS ServiceHost ***
     
     /**
      * Implements callback methods for publishing bridge events.
      */
-    private final class EventHost implements BridgeEventHost
+    private final class ServiceHost implements BridgeServiceHost
     {
         /*******************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
+
+        /**
+         * Returns the loopback address used by local external modules.
+         *
+         * @return  local Bridge host and port
+         */
+        @Override
+        @NonNull
+        public String getAddress()
+        {
+            return "127.0.0.1:" + config.getHttpPort();
+        }
+
+        /**
+         * Returns the API key configured for the Bridge service.
+         *
+         * @return  Bridge API key
+         */
+        @Override
+        public String getApiKey()
+        {
+            return config.getApiKey();
+        }
 
         /**
          * Called to broadcast a bridge unit event to all WebSocket clients.
@@ -2261,6 +2361,19 @@ public class BridgeService extends BindBaseService
         {
             if (bridgeEvent != null) webSocketTransport.broadcastEvent(
                 bridgeEvent.getModule(), bridgeEvent.getEvent(), bridgeEvent.getData());
+        }
+
+        /**
+         * Returns the external module connection status.
+         *
+         * @param   module      name of module for which to return connection status
+         *
+         * @return  @c true if external module is connected, or @c false if not connected
+         */
+        @Override
+        public boolean isModuleConnected(String module)
+        {
+            return webSocketTransport.isExternalModuleConnected(module);
         }
     }
 
@@ -2361,10 +2474,11 @@ public class BridgeService extends BindBaseService
          * @param   socket      socket on which audio data is received
          * @param   sequence    audio frame sequence number
          * @param   timestamp   audio frame timestamp
+         * @param   format      accepted autio format
          * @param   pcm         raw PCM data
          */
         @Override
-        public void receiveAudio(Socket socket, int sequence, long timestamp, byte[] pcm)
+        public void receiveAudio(Socket socket, int sequence, long timestamp, AudioFormat format, byte[] pcm)
         {
             appendTrafficLog(BridgeTransport.clientIp(socket) + " OUT audio streaming not supported");
         }
@@ -2483,12 +2597,13 @@ public class BridgeService extends BindBaseService
          * @param   socket      socket on which audio data is received
          * @param   sequence    audio frame sequence number
          * @param   timestamp   audio frame timestamp
+         * @param   format      accepted audio format
          * @param   pcm         raw PCM data
          */
         @Override
-        public void receiveAudio(Socket socket, int sequence, long timestamp, byte[] pcm)
+        public void receiveAudio(Socket socket, int sequence, long timestamp, AudioFormat format, byte[] pcm)
         {
-            getBridgeAudioUnit().receiveAudio(sequence, timestamp, pcm);
+            if (running.get()) getBridgeAudioUnit().playLiveAudio(socket, format, pcm);
         }
 
         /**
@@ -2502,7 +2617,7 @@ public class BridgeService extends BindBaseService
         @Override
         public AudioCapture sendAudio()
         {
-            return getBridgeAudioUnit().startLiveAudio();
+            return (running.get()) ? getBridgeAudioUnit().startLiveCapture() : null;
         }
 
         /**
@@ -2531,55 +2646,56 @@ public class BridgeService extends BindBaseService
     }
 
     //endregion
-    
-    //region *** CLASS ExternalModulesUnit ***
-    
+
+    //region *** ENUMERATOR AudioMode ***
+
     /**
-     * Implements callback method invoked by ExternalModulesUnit class.
-     *
-     * This class implements methods that are called by the ExternalModulesUnit class to return
-     * Bridge-owned connection settings and external module connection status.
+     * Enumerates audio modes.
      */
-    private final class Host implements ExternalModulesUnit.Host
+    public enum AudioMode
     {
+        NONE,                   ///< Audio is disabled.
+        IN,                     ///< The robot listens for audio.
+        OUT,                    ///< The robot speaks or plays audio.
+        INOUT;                  ///< The robot both listens for and speaks or plays audio.
+
         /*******************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
         /**
-         * Returns the loopback address used by local external modules.
+         * Returns whether the mode permits audio input.
          *
-         * @return  local Bridge host and port
+         * @return  @c true if enumerator value is @c IN or @c INOUT
          */
-        @Override
-        @NonNull
-        public String getAddress()
-        {
-            return "127.0.0.1:" + config.getHttpPort();
-        }
+        public boolean allowsInput() { return ((this == IN) || (this == INOUT)); }
 
         /**
-         * Returns the API key configured for the Bridge service.
+         * Returns whether the mode permits audio playback.
          *
-         * @return  Bridge API key
+         * @return  @c true if enumerator value is @c OUT or @c INOUT
          */
-        @Override
-        public String getApiKey()
-        {
-            return config.getApiKey();
-        }
+        public boolean allowsOutput() { return ((this == OUT) || (this == INOUT)); }
 
         /**
-         * Returns the external module connection status.
+         * Returns the enumerator value matching the specified name.
          *
-         * @param   module      name of module for which to return connection status
+         * @param   name            name of enumerator value to return
          *
-         * @return  @c true if external module is connected, or @c false if not connected
+         * @return  AudioMode enumerator value with specified name name
+         *
+         * If there is no enumerator value matching the specified name the method returns @c null.
          */
-        @Override
-        public boolean isConnected(String module)
+        public static AudioMode fromName(String name)
         {
-            return webSocketTransport.isExternalModuleConnected(module);
+            if (name == null) return null;
+
+            name = name.trim();
+            for (AudioMode mode : values())
+            {
+                if (name.equalsIgnoreCase(mode.name())) return mode;
+            }
+            return null;
         }
     }
 

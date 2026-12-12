@@ -12,7 +12,7 @@ import android.support.annotation.Nullable;
 import android.util.Base64;
 
 import com.fbcti.sanbot.bridge.R;
-import com.fbcti.sanbot.bridge.app.BridgeEventHost;
+import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
@@ -125,16 +125,16 @@ public abstract class BridgeCameraUnit extends BridgeUnit
      *
      * @param   context         Android application context
      * @param   config          persistent bridge configuration containing camera settings
-     * @param   eventHost       callback host to which to forward bridge unit events
+     * @param   serviceHost     callback host used to invoke service operations
      * @param   cameraName      name of camera managed by the camera unit
      *
-     * The @p eventHost parameter represents an implementation of the BridgeEventHost interface that
-     * allows this class to forward bridge unit events to be published by the BridgeService
+     * The @p serviceHost parameter represents an implementation of the BridgeServiceHost interface
+     * that allows this class to forward bridge unit events to be published by the BridgeService
      * instance.
      */
-    public BridgeCameraUnit(Context context, @NonNull BridgeConfig config, BridgeEventHost eventHost, String cameraName)
+    public BridgeCameraUnit(Context context, @NonNull BridgeConfig config, BridgeServiceHost serviceHost, String cameraName)
     {
-        super(eventHost);
+        super(serviceHost);
 
         // Set Android application context.
         if (context == null) throw new IllegalArgumentException("context may not be null");
