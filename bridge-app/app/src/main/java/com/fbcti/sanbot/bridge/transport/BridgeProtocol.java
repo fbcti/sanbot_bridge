@@ -4,8 +4,6 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
-import android.media.AudioManager;
-
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -14,12 +12,13 @@ import java.util.Set;
 /**
  * Defines shared bridge service transport protocol constants.
  *
- * @version     1.1.001
- * @date        10 Dec 2026
+ * @version     1.1.002
+ * @date        19 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - @e SLEEP action added for @e SPEECH module stop listening for speech (1.1.002)
  * - @e MODE action added for @e AUDIO module to set audio mode (1.1.001)
  * - @e MUTE action added for @e AUDIO module to mute/unmute audio (1.1.001)
  * - code refactor (1.1.001)
@@ -147,6 +146,7 @@ public final class BridgeProtocol
     public static final String ACTION_IMAGE = "image";
     public static final String ACTION_SAY = "say";
     public static final String ACTION_LISTEN = "listen";
+    public static final String ACTION_SLEEP = "sleep";
     public static final String ACTION_ORIENTATION = "orientation";
     public static final String ACTION_INFRARED = "infrared";
     public static final String ACTION_LIST = "list";
@@ -228,25 +228,6 @@ public final class BridgeProtocol
     public static final String SENSOR_PASSIVEIR = "pir";
     public static final String SENSOR_ACTIVEIR = "infrared";
     public static final String SENSOR_VOICELOCATE = "voicelocate";
-
-    /* *********************************************************************************************
-     * MEDIA CHANNEL NAMES AND TYPES
-     **********************************************************************************************/
-
-    public static final String AUDIO_NAME_SYSTEM = "system";
-    public static final String AUDIO_NAME_ALARM = "alarm";
-    public static final String AUDIO_NAME_NOTIFICATION = "notification";
-    public static final String AUDIO_NAME_MUSIC = "music";
-    public static final String AUDIO_NAME_TTS = "tts";
-    public static final String AUDIO_NAME_MIC = "mic";
-    public static final String AUDIO_NAME_SPEAKER = "speaker";
-    public static final int AUDIO_ID_SYSTEM = AudioManager.STREAM_SYSTEM;
-    public static final int AUDIO_ID_ALARM = AudioManager.STREAM_ALARM;
-    public static final int AUDIO_ID_NOTIFICATION = AudioManager.STREAM_NOTIFICATION;
-    public static final int AUDIO_ID_MUSIC = AudioManager.STREAM_MUSIC;
-    public static final int AUDIO_ID_TTS = 9;
-    public static final int AUDIO_ID_MIC = 11;
-    public static final int AUDIO_ID_SPEAKER = 12;
 
     /* *********************************************************************************************
      * AUDIO SOURCE TYPES

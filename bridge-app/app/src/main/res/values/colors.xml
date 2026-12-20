@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="top_bar_bg">#1565C0</color>
+    <color name="bridge_dashboard_background">#EFF4F3</color>
+    <color name="bridge_dashboard_text">#193138</color>
+    <color name="bridge_dashboard_secondary">#3E575D</color>
+    <color name="bridge_dashboard_active">#00675F</color>
+    <color name="bridge_dashboard_inactive">#566A72</color>
+    <color name="bridge_dashboard_waiting">#996000</color>
+    <color name="bridge_dashboard_failed">#A72C3A</color>
+    <color name="bridge_dashboard_tile_outline">#D3E1DF</color>
+    <color name="bridge_button_primary">#3E6662</color>
+    <color name="bridge_button_outline">#829492</color>
 </resources>

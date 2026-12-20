@@ -4,6 +4,7 @@
  */
 package com.fbcti.sanbot.bridge.transport;
 
+import android.annotation.SuppressLint;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
 import android.util.Base64;
@@ -11,7 +12,6 @@ import android.util.Base64;
 import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
 import com.fbcti.sanbot.bridge.robot.media.AudioFormat;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
-
 import com.fbcti.sanbot.bridge.util.JsonUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
 import com.google.gson.Gson;
@@ -30,6 +30,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +38,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -58,6 +63,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * @c BridgeTransport.Host. Regular requests receive JSON replies. Successful media requests receive
  * JSON metadata followed by a binary frame. Authorized control sessions also receive bridge events
  * and can register as providers of external modules.
+ * The transport sends periodic Ping frames to authorized control sessions and closes connections
+ * that fail to return a matching Pong. A competing full-access request also checks the incumbent.
  *
  * The audio endpoint reserves one of four slots before upgrading the connection. It uses a five
  * second socket read timeout while waiting for @c audio:open as the first frame. The request
@@ -66,15 +73,13 @@ import java.util.concurrent.locks.ReentrantLock;
  * @c BridgeAudioUnit. Each PCM chunk begins with a 32-bit sequence number and a 64-bit timestamp
  * in milliseconds, both in network byte order.
  *
- * @todo    13/12/2026 -  Send periodic WebSocket Ping frames and close sessions that fail to return
- *          a matching Pong before the deadline, so stale sessions release their resources.
- *
- * @version     1.1.001
+ * @version     1.1.002
  * @date        13 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - added PING/PONG keep-alive checks (1.1.002)
  * - added bidirectional audio streaming on @e /audio endpoint (1.1.001)
  * - @e /ws WebSocket path changed to @e /json (1.1.001)
  * - code refactor (1.1.001)
@@ -96,6 +101,7 @@ public final class WebSocketTransport extends BridgeTransport
     public static final String WS_AUDIO_PATH = "/audio";
 
     /** Date-time format for bridge events. */
+    @SuppressLint("ConstantLocale")
     private static final SimpleDateFormat EVENT_TIME_FORMAT = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.getDefault());
 
     /** Maximum number of concurrent audio sessions. */
@@ -103,6 +109,28 @@ public final class WebSocketTransport extends BridgeTransport
 
     /** Read timeout in milliseconds while waiting for control session authorization. */
     private static final int CONTROL_SESSION_AUTH_TIMEOUT = 60000;
+
+    /** Interval between control session keepalive checks, in milliseconds. */
+    private static final long CONTROL_PING_INTERVAL_MS = 20000;
+
+    /** Maximum time to send a Ping and receive its Pong, in milliseconds. */
+    private static final long CONTROL_PONG_TIMEOUT_MS = 5000;
+
+    /** Runs keepalive deadlines independently of socket writes. */
+    private static final ScheduledThreadPoolExecutor CONTROL_KEEPALIVE = new ScheduledThreadPoolExecutor(1, task ->
+    {
+        Thread thread = new Thread(task, "bridge-ws-keepalive");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /** Sends Ping frames without blocking keepalive deadlines on a stalled socket. */
+    private static final ExecutorService CONTROL_PING_WRITERS = Executors.newCachedThreadPool(task ->
+    {
+        Thread thread = new Thread(task, "bridge-ws-ping");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     /** Timeout in milliseconds before the audio session open request must be received. */
     private static final int AUDIO_SESSION_OPEN_TIMEOUT = 5000;
@@ -161,6 +189,7 @@ public final class WebSocketTransport extends BridgeTransport
     public WebSocketTransport(Host host)
     {
         super(host);
+        CONTROL_KEEPALIVE.setRemoveOnCancelPolicy(true);
     }
 
     //endregion
@@ -338,9 +367,9 @@ public final class WebSocketTransport extends BridgeTransport
      * Accepts the client connection to the control path.
      *
      * The connection is upgraded to the WebSocket protocol by calling upgradeConnection(). If
-     * successful, waitForInitialRequest() is called to wait for the authorization message which
-     * must be the first message received on the socket. After the client is successfully
-     * authorized, startControlSession() is called to start handling subsequent JSON messages.
+     * successful, the bridge waits for authorization within the control session deadline. Other
+     * requests received in that time are ignored. After authorization, startControlSession()
+     * handles subsequent JSON messages.
      *
      * @param   http            HTTP request to handle
      * @param   socket          network socket
@@ -360,14 +389,26 @@ public final class WebSocketTransport extends BridgeTransport
             session = upgradeConnection(socket, output, wsKey);
             controlSessions.add(session);
 
-            // Wait for authorization request. Close session if request is not received or is not valid.
-            BridgeRequest request = waitForInitialRequest(session, input, CONTROL_SESSION_AUTH_TIMEOUT);
-            if (request == null || !isAuthorizeRequest(request))
+            // Ignore other requests while waiting for authorization within the original deadline.
+            long authorizationDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONTROL_SESSION_AUTH_TIMEOUT);
+            BridgeRequest request;
+            do
             {
-                JsonResponse response = JsonResponse.badRequest(null, "call bridge:authorize first");
-                closeControlSession(session, response, new byte[] { 0x03, (byte)0xF0 }); // 1008);
-                return;
+                long remaining = authorizationDeadline - System.nanoTime();
+                if (remaining <= 0) return;
+
+                int timeout = (int) Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remaining));
+                request = waitForInitialRequest(session, input, timeout);
+                if (request == null)
+                {
+                    JsonResponse response = JsonResponse.badRequest(null, "call bridge:authorize first");
+                    closeControlSession(session, response, new byte[] { 0x03, (byte)0xF0 }); // 1008
+                    return;
+                }
             }
+            while (isAuthorizeRequest(request) == false);
+
+            if (System.nanoTime() - authorizationDeadline >= 0) return;
             if ((request.id == null) || (request.id.isEmpty()))
             {
                 JsonResponse response = JsonResponse.badRequest(request, "authorization request is missing id field");
@@ -394,6 +435,14 @@ public final class WebSocketTransport extends BridgeTransport
             {
                 controlSessions.remove(session);
                 revokeSessionAuthorization(session);
+                synchronized (session)
+                {
+                    if (session.pendingPing != null)
+                    {
+                        session.pendingPing.finish();
+                        session.pendingPing = null;
+                    }
+                }
                 if (session.suppressDisconnectLog == false) host.appendTrafficLog(logPrefix(session) + "disconnect");
             }
         }
@@ -414,6 +463,8 @@ public final class WebSocketTransport extends BridgeTransport
     private void startControlSession(@NonNull WebSocketSession session, InputStream input) throws IOException
     {
         Socket socket = session.socket;
+        ScheduledFuture<?> keepalive = CONTROL_KEEPALIVE.scheduleWithFixedDelay(() -> pingControlSession(session),
+            CONTROL_PING_INTERVAL_MS, CONTROL_PING_INTERVAL_MS, TimeUnit.MILLISECONDS);
         try
         {
             while (socket.isClosed() == false)
@@ -424,7 +475,15 @@ public final class WebSocketTransport extends BridgeTransport
                 // TEXT frame with FIN bit set - handleRequest the message.
                 if ((frame.opcode == 0x1) && (frame.fin == true))
                 {
-                    if (handleControlMessage(session, new String(frame.payload, StandardCharsets.UTF_8)) == false) break;
+                    synchronized (session) { session.handlingControlMessage = true; }
+                    try
+                    {
+                        if (handleControlMessage(session, new String(frame.payload, StandardCharsets.UTF_8)) == false) break;
+                    }
+                    finally
+                    {
+                        synchronized (session) { session.handlingControlMessage = false; }
+                    }
                     continue;
                 }
 
@@ -440,8 +499,19 @@ public final class WebSocketTransport extends BridgeTransport
                     sendControlFrame(session, 0xA, frame.payload);
                     continue;
                 }
-                // PONG frame (opcode 10) - no action required,
-                if (frame.opcode == 0xA) continue;
+                if (frame.opcode == 0xA)
+                {
+                    synchronized (session)
+                    {
+                        ControlPing ping = session.pendingPing;
+                        if (frame.fin && (ping != null) && Arrays.equals(ping.payload, frame.payload))
+                        {
+                            session.pendingPing = null;
+                            ping.finish();
+                        }
+                    }
+                    continue;
+                }
 
                 // Invalid frame.
                 JsonResponse response = JsonResponse.create(null, JsonResponse.CODE_BAD_REQUEST, "Invalid frame - only single-frame text messages are supported");
@@ -451,6 +521,60 @@ public final class WebSocketTransport extends BridgeTransport
         catch (EOFException | SocketException ignored)
         {
             // Browser tabs can close the TCP socket before the WebSocket close handshake completes.
+        }
+        finally { keepalive.cancel(false); }
+    }
+
+    /**
+     * Starts a control Ping or returns the probe already waiting for a Pong.
+     *
+     * The control reader handles requests inline, so a busy reader cannot check for a Pong.
+     *
+     * @param   session         control session to check
+     *
+     * @return  pending Ping or @c null if the session cannot currently be checked
+     */
+    @Nullable
+    private ControlPing pingControlSession(@NonNull WebSocketSession session)
+    {
+        synchronized (session)
+        {
+            if (isActive(session) == false) return null;
+            if (session.pendingPing != null) return session.pendingPing;
+            if (session.handlingControlMessage) return null;
+
+            ControlPing ping = new ControlPing(++session.pingSequence);
+            session.pendingPing = ping;
+            ping.timeout = CONTROL_KEEPALIVE.schedule(() -> expireControlPing(session, ping, false),
+                CONTROL_PONG_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            CONTROL_PING_WRITERS.execute(() ->
+            {
+                try { sendControlFrame(session, 0x9, ping.payload); }
+                catch (IOException e) { expireControlPing(session, ping, true); }
+            });
+            return ping;
+        }
+    }
+
+    /**
+     * Ends an unanswered Ping and closes the socket if the session failed the check.
+     *
+     * @param   session         control session being checked
+     * @param   ping            Ping whose deadline was reached or whose send failed
+     * @param   writeFailed     whether the socket write failed
+     */
+    private void expireControlPing(@NonNull WebSocketSession session, @NonNull ControlPing ping, boolean writeFailed)
+    {
+        synchronized (session)
+        {
+            if (session.pendingPing != ping) return;
+            session.pendingPing = null;
+            if (writeFailed || (session.handlingControlMessage == false))
+            {
+                closeSocket(session.socket);
+                revokeSessionAuthorization(session);
+            }
+            ping.finish();
         }
     }
 
@@ -967,7 +1091,7 @@ public final class WebSocketTransport extends BridgeTransport
                 closeAudioSession(session, "unauthorized", new byte[] { 0x03, (byte)0xF0 });
                 return;
             }
-            AudioFormat format = AudioFormat.parse(payload.get("format"));
+            AudioFormat format = (payload != null) ? AudioFormat.parse(payload.get("format")) : null;
             if (format == null)
             {
                 closeAudioSession(session, "invalid_audio_format", new byte[] { 0x03, (byte)0xF0 });
@@ -1212,11 +1336,10 @@ public final class WebSocketTransport extends BridgeTransport
     }
 
     /**
-     * Waits for an authorization request to be received on the socket.
+     * Reads one request while the socket is waiting for its handshake command.
      *
-     * The authorization request must be the first message received on the socket after a client
-     * connects. If a message is received on the socket the payload of that message is parsed, and
-     * if it contains a valid BridgeRequest instance that instance is returned.
+     * If a text message is received, its payload is parsed as a BridgeRequest. The caller decides
+     * which request is expected for its endpoint.
      *
      * @param   session         WebSocket session waiting for its initial request
      * @param   input           input stream assigned to socket
@@ -1300,8 +1423,30 @@ public final class WebSocketTransport extends BridgeTransport
      */
     private boolean authorizeSession(@NonNull WebSocketSession session, @NonNull AuthorizationLevel level, String provides, String uses)
     {
+        // Wait for the incumbent outside the authorization lock so disconnects can release it.
+        if (level == AuthorizationLevel.FULL)
+        {
+            WebSocketSession incumbent;
+            synchronized (authorizationLock) { incumbent = fullAccessSession; }
+            if ((incumbent != null) && (incumbent != session))
+            {
+                ControlPing ping = pingControlSession(incumbent);
+                if (ping != null)
+                {
+                    try
+                    {
+                        if (ping.completed.await(CONTROL_PONG_TIMEOUT_MS, TimeUnit.MILLISECONDS) == false)
+                            expireControlPing(incumbent, ping, false);
+                    }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                }
+            }
+        }
+
         synchronized (authorizationLock)
         {
+            if (isActive(session) == false) return false;
+
             // Check if module is not already provided by an active session.
             WebSocketSession targetSession = (provides == null) ? null : getTargetSession(provides);
             if ((targetSession != null) && (targetSession != session)) return false;
@@ -1920,7 +2065,7 @@ public final class WebSocketTransport extends BridgeTransport
         /** Failure message. */
         volatile String failureMessage;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1961,7 +2106,7 @@ public final class WebSocketTransport extends BridgeTransport
         /** Frame payload (text if frame type equals 1). */
         final byte[] payload;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -2018,7 +2163,16 @@ public final class WebSocketTransport extends BridgeTransport
         /** Suppresses the final disconnect log when a reset intentionally closes the socket. */
         volatile boolean suppressDisconnectLog;
 
-        /*******************************************************************************************
+        /** Sequence number used to match each control Ping to its Pong. Guarded by this session. */
+        long pingSequence;
+
+        /** Outstanding control probe. Guarded by this session. */
+        ControlPing pendingPing;
+
+        /** Indicates that the reader is handling a request. Guarded by this session. */
+        boolean handlingControlMessage;
+
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -2040,7 +2194,7 @@ public final class WebSocketTransport extends BridgeTransport
             this.output = output;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 
@@ -2052,6 +2206,27 @@ public final class WebSocketTransport extends BridgeTransport
         String authorizationValue()
         {
             return authorizationLevel.value();
+        }
+    }
+
+    /**
+     * A control Ping and the signal used to wake any waiting authorization requests.
+     */
+    private static final class ControlPing
+    {
+        final byte[] payload;
+        final CountDownLatch completed = new CountDownLatch(1);
+        ScheduledFuture<?> timeout;
+
+        ControlPing(long sequence)
+        {
+            payload = ByteBuffer.allocate(8).putLong(sequence).array();
+        }
+
+        void finish()
+        {
+            timeout.cancel(false);
+            completed.countDown();
         }
     }
     
@@ -2072,7 +2247,7 @@ public final class WebSocketTransport extends BridgeTransport
         // String representation of authorization value.
         private final String value;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -2085,7 +2260,7 @@ public final class WebSocketTransport extends BridgeTransport
          */
         AuthorizationLevel(String value) { this.value = value; }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 

@@ -64,12 +64,14 @@ import java.util.Set;
  * exactly as received. Parameter names handled by this class are therefore case-sensitive and must
  * use the names defined by the Bridge protocol.
  *
- * @version     1.1.001
- * @date        11 Dec 2026
+ * @version     1.1.002
+ * @date        19 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - @c added command:speech:sleep command to stop listening for speech (1.1.002)
+ * - @c queue property added to commandAudioPlay() command payload (1.1.002)
  * - code refactor (1.1.001)
  * - allow volumes of multiple audio channels to be retrieved and set in one command (1.1.001)
  * - added @e command:audio:mute command to mute/unmute audio channels (1.1.001)
@@ -387,6 +389,8 @@ public final class BridgeRequestHandler
                     return commandSpeechStop(request);
                 if (BridgeProtocol.ACTION_LISTEN.equals(request.action))
                     return commandSpeechListen(request);
+                if (BridgeProtocol.ACTION_SLEEP.equals(request.action))
+                    return commandSpeechSleep(request);
             }
 
             // Handle 'command:battery' requests.
@@ -2235,9 +2239,10 @@ public final class BridgeRequestHandler
      * is
      * @code{.json}
      * {
-     *      "<channel>": (optional) channel on which to play audio,
+     *      "channel": (optional) channel on which to play audio,
      *      "url": (optional) HTTP(S) audio URL,
-     *      "filename": (optional) file name relative to SanbotBridge/audio
+     *      "filename": (optional) file name relative to SanbotBridge/audio,
+     *      "queue": (optional) append to current playback queue, default true
      * }
      * @endcode
      * Supported channels are @c system, @c music, @c alarm, @c notification and @c tts. At least 
@@ -2255,6 +2260,7 @@ public final class BridgeRequestHandler
         String channel = JsonUtils.getString(payload, "channel", null);
         String url = JsonUtils.getString(payload, "url", null);
         String filename = JsonUtils.getString(payload, "filename", null);
+        boolean queue = JsonUtils.getBoolean(payload, "queue", true);
 
         // Convert channel name to AudioChannel enumerator value.
         AudioChannel audioChannel = AudioChannel.fromType(channel);
@@ -2276,7 +2282,7 @@ public final class BridgeRequestHandler
         else return missingProperty(request, "url or filename");
 
         // Call audio unit method.
-        return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startMediaPlayback(audioSource, audioType, audioChannel));
+         return JsonResponse.bridgeResult(request, service.getBridgeAudioUnit().startMediaPlayback(audioSource, audioType, audioChannel, queue));
     }
 
     /**
@@ -2660,6 +2666,23 @@ public final class BridgeRequestHandler
 
         // Call speech unit method.
         return JsonResponse.bridgeResult(request, service.speechDoWakeup(languageType));
+    }
+
+    /**
+     * Handles a request to stop listening.
+     *
+     * The @e command:speech:sleep request is forwarded to the speech unit. The payload for the
+     * request is empty.
+     *
+     * @param   request         bridge information request to handle
+     *
+     * @return  JsonResponse instance containing operation result
+     */
+    @NonNull
+    private JsonResponse commandSpeechSleep(@NonNull BridgeRequest request)
+    {
+        // Call speech unit method.
+        return JsonResponse.bridgeResult(request, service.speechDoSleep());
     }
 
     /**

@@ -16,12 +16,12 @@ import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeCameraManager;
+import com.fbcti.sanbot.bridge.robot.media.Image;
 import com.fbcti.sanbot.bridge.robot.media.VideoFrameBuffer;
 import com.fbcti.sanbot.bridge.transport.BridgeEvent;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.CameraResolution;
-import com.fbcti.sanbot.bridge.robot.media.Image;
 import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
 
@@ -1334,7 +1334,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
      */
     private class LiveFrameListener implements Camera.PreviewCallback
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -1390,7 +1390,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
         /** Latch to be released if frame is received. */
         private final CountDownLatch frameReady;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTUCTORS
          ******************************************************************************************/
 
@@ -1409,7 +1409,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
             this.frameReady = frameReady;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -1478,7 +1478,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
         /** Human-readable stream status. */
         private String status = "not initialized";
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1495,7 +1495,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
             this.name = name;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 
@@ -1537,7 +1537,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
             return isOpen;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 
@@ -1650,7 +1650,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
          */
         private final Camera.Size pictureSize;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1672,7 +1672,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
             this.pictureSize = pictureSize;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -1767,7 +1767,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
         /** Image type. */
         private final Image.Type imageType;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1789,7 +1789,7 @@ public final class AndroidCameraManager implements BridgeCameraManager
             imageType = (captureMode.captureType == CAPTURE_TYPE_LIVE) ? Image.Type.YUV_NV21 : Image.Type.JPEG;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 

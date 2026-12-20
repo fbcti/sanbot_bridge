@@ -136,26 +136,18 @@
 
                 <Button
                     android:id="@+id/settings_save_button"
+                    style="@style/BridgeButton.Primary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:backgroundTint="@color/top_bar_bg"
-                    android:paddingLeft="24dp"
-                    android:paddingRight="24dp"
-                    android:text="@string/save_configuration"
-                    android:textAllCaps="false"
-                    android:textColor="@android:color/background_light" />
+                    android:text="@string/save_configuration" />
 
                 <Button
                     android:id="@+id/settings_reset_button"
+                    style="@style/BridgeButton.Secondary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
-                    android:backgroundTint="@color/top_bar_bg"
-                    android:paddingLeft="24dp"
-                    android:paddingRight="24dp"
-                    android:text="@string/reset_configuration"
-                    android:textAllCaps="false"
-                    android:textColor="@android:color/background_light" />
+                    android:text="@string/reset_configuration" />
 
             </LinearLayout>
 
@@ -177,7 +169,7 @@
             android:adjustViewBounds="true"
             android:contentDescription="@string/robot_image_content_description"
             android:scaleType="fitCenter"
-            android:src="@drawable/robot_settings" />
+            android:src="@drawable/image_robot_settings" />
 
     </FrameLayout>
 

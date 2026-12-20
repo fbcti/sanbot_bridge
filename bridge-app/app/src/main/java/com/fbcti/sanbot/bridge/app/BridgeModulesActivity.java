@@ -28,8 +28,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import org.jetbrains.annotations.Contract;
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -52,12 +50,13 @@ import java.util.Set;
  * validates the definitions and saves them to @c modules.json in the application's private files
  * directory. Bridge reads the saved registry when it initializes.
  *
- * @version     1.1.001
- * @date        11 Dec 2026
+ * @version     1.1.002
+ * @date        16 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.007
  * @changelog
+ * - empty @c modules.json files is treated as empty module list instead of error (1.1.002)
  * - code refactor (1.1.001)
  * - documented module configuration fields (1.0.008)
  */
@@ -184,8 +183,7 @@ public class BridgeModulesActivity extends AppCompatActivity
         editorView = findViewById(R.id.modules_editor);
         configureInfoButtons();
 
-        selectorAdapter = new ArrayAdapter<>(this,
-            R.layout.modules_spinner_item, new ArrayList<String>());
+        selectorAdapter = new ArrayAdapter<>(this, R.layout.modules_spinner_item, new ArrayList<>());
         selectorAdapter.setDropDownViewResource(R.layout.modules_spinner_dropdown_item);
         moduleSelector.setAdapter(selectorAdapter);
         moduleSelector.setOnItemSelectedListener(new ModuleSelectionListener());
@@ -273,9 +271,10 @@ public class BridgeModulesActivity extends AppCompatActivity
     /**
      * Loads the module definitions from the registry.
      *
-     * If @c modules.json does not exist, an empty registry is created. An existing registry is
-     * checked for the supported version, valid definitions, and unique module IDs and names. If
-     * loading fails, the module list is cleared and an error message is displayed.
+     * If @c modules.json does not exist, an empty registry is created. A blank file is loaded as
+     * an empty registry. Other files are checked for the supported version, valid definitions, and
+     * unique module IDs and names. If loading fails, the module list is cleared and an error
+     * message is displayed.
      */
     private void loadModules()
     {
@@ -291,7 +290,8 @@ public class BridgeModulesActivity extends AppCompatActivity
 
         try
         {
-            JsonObject registry = JsonUtils.parseJsonObject(FileUtils.readTextFile(file), null);
+            String contents = FileUtils.readTextFile(file);
+            JsonObject registry = contents.trim().isEmpty() ? createEmptyRegistry() : JsonUtils.parseJsonObject(contents, null);
             if ((registry == null)
                 || (JsonUtils.getInteger(registry, "version", -1) != REGISTRY_VERSION))
                 throw new IllegalArgumentException("Unsupported module registry");
@@ -619,7 +619,7 @@ public class BridgeModulesActivity extends AppCompatActivity
      */
     private final class ModuleSelectionListener implements AdapterView.OnItemSelectedListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -688,7 +688,7 @@ public class BridgeModulesActivity extends AppCompatActivity
         /** Original registry entry used to preserve additional properties. */
         JsonObject original = new JsonObject();
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 

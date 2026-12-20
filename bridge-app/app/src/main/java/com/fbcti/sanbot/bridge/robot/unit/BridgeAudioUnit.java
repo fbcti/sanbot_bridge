@@ -64,14 +64,15 @@ import java.util.concurrent.atomic.AtomicLong;
  * instance manages its own queue audio a slow consumer can not block other consumers from taking
  * frames from the queue.
  *
- * @version     1.1.001
- * @date        14 Dec 2026
+ * @version     1.1.002
+ * @date        19 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
- * - NEW: audio streaming added (1.1.001)
- * - NEW: initial version (1.0.001)
+ * - media playbacks are queued if requested (1.1.002)
+ * - audio streaming added (1.1.001)
+ * - initial version (1.0.001)
  *
  * @parblock @note @note
  * Audio volumes in this class are always specified by a percentage of the maximum volume, not the
@@ -85,8 +86,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * @c HDCameraManager @c SUB_STREAM channel produces the smallest video frames, so to minimize the
  * impact on the recorded audio quality the @c SUB_STREAM channel is used for audio recording.
  * @endparblock
- *
- * @todo    10/09/2026 - Check if new audio play request cancels current playback.
  */
 public final class BridgeAudioUnit extends BridgeUnit
 {
@@ -142,8 +141,11 @@ public final class BridgeAudioUnit extends BridgeUnit
     /** Latest completed recording data, or @c null if no recording has completed yet. */
     private byte[] audioRecording = null;
 
-    /** Current audio playback state data. */
-    private final AudioPlayback audioPlayback = new AudioPlayback();
+    /** Media item being prepared or played. */
+    private AudioPlayback mediaPlayback;
+
+    /** Media items waiting to be played. */
+    private final ArrayDeque<AudioPlayback> mediaPlaybackQueue = new ArrayDeque<>();
 
     /** Incoming audio data waiting to be played. */
     private final ArrayDeque<byte[]> audioPlaybackQueue = new ArrayDeque<>();
@@ -288,23 +290,21 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Starts playing a local audio file or remote audio stream using the Android media player
+     * Queues or starts playback of a local audio file or remote audio stream.
      *
-     * The Android media player is released if currently in use, and a new media player is created.
-     * If the audio source is an URL, it is directly assigned to the media player. If the source is
-     * a local audio file, the absolute path of the file is retrieved before assigning the file to
-     * the media player. Preparing the media player is done in a separate thread to make sure the
-     * main thread is not blocked. When the media player is prepared an event is thrown, the handler
-     * for this event requests the media player to start playing.
+     * An idle player starts preparing the requested item immediately. If queueing is enabled,
+     * an active player finishes its current item before starting the next one in arrival order.
+     * Otherwise the current player is released and pending items are discarded.
      *
      * @param   source          audio source
      * @param   sourceType      audio source type (local file or URL)
-     * @param   channel         audio channel on which to play audio, or @c null to use default
+     * @param   channel         audio channel on which to play audio, or @c NONE to use default
+     * @param   queue           @c true to queue playback, @c false to interrupt current playback
      *
      * @return  DataResult instance containing operation result
      */
     @NonNull
-    public synchronized DataResult startMediaPlayback(String source, int sourceType, AudioChannel channel)
+    public synchronized DataResult startMediaPlayback(String source, int sourceType, AudioChannel channel, boolean queue)
     {
         if (shuttingDown) return DataResult.notavailable("audio unit is shutting down");
         if (!audioMode.allowsOutput())
@@ -318,13 +318,9 @@ public final class BridgeAudioUnit extends BridgeUnit
         if (channel == AudioChannel.NONE) channel = AudioChannel.fromId(DEFAULT_AUDIO_CHANNEL);
         if (channel == null) return DataResult.failure("invalid_audio_channel");
 
-        releaseMediaPlayer(mediaPlayer);
         try
         {
-            mediaPlayer = new MediaPlayer();
-            mediaPlayer.setAudioStreamType(channel.id());
-            if (sourceType == BridgeProtocol.SOURCE_URL) mediaPlayer.setDataSource(source);
-            else
+            if (sourceType != BridgeProtocol.SOURCE_URL)
             {
                 File requestedFile = new File(source);
                 if (requestedFile.isAbsolute()) return DataResult.failure("file path must be relative", source);
@@ -336,51 +332,29 @@ public final class BridgeAudioUnit extends BridgeUnit
                     return DataResult.failure("file path must stay inside bridge audio directory", source);
                 if (audioFile.isFile() == false) return DataResult.failure("audio file not found", audioFile.getAbsolutePath());
 
-                source = audioFile.getAbsolutePath();
-                mediaPlayer.setDataSource(source);
+                source = audioFilePath;
             }
-
-            String playbackId = UUID.randomUUID().toString();
-            String playbackType = (sourceType == BridgeProtocol.SOURCE_URL) ? "url" : "file";
-
-            mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener()
-            {
-                @Override
-                public void onPrepared(MediaPlayer mediaPlayer)
-                {
-                    mediaPlayerReady(mediaPlayer);
-                }
-            });
-
-            mediaPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener()
-            {
-                @Override
-                public void onCompletion(MediaPlayer mediaPlayer)
-                {
-                    mediaPlaybackFinished(mediaPlayer, AudioPlayback.Status.COMPLETED);
-                }
-            });
-
-            mediaPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener()
-            {
-                @Override
-                public boolean onError(MediaPlayer mediaPlayer, int type, int data)
-                {
-                    mediaPlaybackFinished(mediaPlayer, AudioPlayback.Status.ERROR);
-                    return true;
-                }
-            });
-
-            audioPlayback.set(playbackId, source, playbackType, channel, AudioPlayback.Status.PREPARING);
-            mediaPlayer.prepareAsync();
-            return DataResult.success(audioPlayback.buildStatusData());
         }
         catch (Exception e)
         {
-            releaseMediaPlayer(mediaPlayer);
             BridgeLog.warning(TAG, "Audio playback failed", e);
             return DataResult.failure("audio playback failed", e.getClass().getSimpleName());
         }
+
+        AudioPlayback playback = new AudioPlayback(source, sourceType, channel);
+        if (queue && mediaPlayer != null)
+        {
+            mediaPlaybackQueue.addLast(playback);
+            Map<String, Object> data = playback.buildData();
+            data.put("position", mediaPlaybackQueue.size());
+            return DataResult.success(data);
+        }
+        if (queue == false)
+        {
+            mediaPlaybackQueue.clear();
+            releaseMediaPlayer();
+        }
+        return prepareMediaPlayback(playback);
     }
 
     /**
@@ -403,7 +377,7 @@ public final class BridgeAudioUnit extends BridgeUnit
         if (shuttingDown) return DataResult.notavailable("audio unit is shutting down");
 
         // If audio is being recorded playing audio is not allowed.
-        if (audioPlayback.isAvailable() == false) return DataResult.notavailable("audio device is busy playing audio");
+        if (mediaPlayer != null) return DataResult.notavailable("audio device is busy playing audio");
 
         // The worker may not have started yet.
         if (recordAudioThread != null) return DataResult.notavailable("audio device is busy recording audio");
@@ -621,7 +595,7 @@ public final class BridgeAudioUnit extends BridgeUnit
 
     /** @} */
 
-    /***********************************************************************************************
+    /* *********************************************************************************************
      * PUBLIC METHODS
      **********************************************************************************************/
 
@@ -717,7 +691,7 @@ public final class BridgeAudioUnit extends BridgeUnit
         data.put("audioVolume", buildAudioVolumeData());
         data.put("audioStreamClients", streamingCaptures.size());
         data.put("audioStreamDroppedFrames", audioStreamDroppedFrames.get());
-        data.put("audioPlayback", audioPlayback.buildStatusData());
+        data.put("audioPlayback", (mediaPlayback == null) ? MapUtils.createMap("status", "idle") : mediaPlayback.buildStatusData());
         Map<String, Object> recordingData = new LinkedHashMap<>();
         recordingData.put("status", (recordAudioThread != null) ? "recording" : "idle");
         recordingData.put("storedByteCount", (audioRecording != null) ? audioRecording.length : 0);
@@ -829,6 +803,46 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
+     * Prepares a media item to be played.
+     *
+     * A new Android @c MediaPlayer instance is created for the item, the stream type and data
+     * source are set and the event handlers are added.
+     *
+     * @param   playback        media item to prepare
+     *
+     * @return  DataResult containing the playback data with position 0 or the setup error
+     */
+    private DataResult prepareMediaPlayback(AudioPlayback playback)
+    {
+        try
+        {
+            mediaPlayback = playback;
+            playback.status = AudioPlayback.Status.PREPARING;
+            mediaPlayer = new MediaPlayer();
+            mediaPlayer.setAudioStreamType(playback.channel.id());
+            mediaPlayer.setDataSource(playback.source);
+            mediaPlayer.setOnPreparedListener(player -> mediaPlayerReady(player));
+            mediaPlayer.setOnCompletionListener(player -> mediaPlaybackFinished(player, AudioPlayback.Status.COMPLETED));
+            mediaPlayer.setOnErrorListener((player, type, data) ->
+            {
+                mediaPlaybackFinished(player, AudioPlayback.Status.ERROR);
+                return true;
+            });
+            mediaPlayer.prepareAsync();
+            Map<String, Object> data = playback.buildData();
+            data.put("position", 0);
+            return DataResult.success(data);
+        }
+        catch (Exception e)
+        {
+            releaseMediaPlayer();
+            playback.status = AudioPlayback.Status.ERROR;
+            BridgeLog.warning(TAG, "Audio playback failed", e);
+            return DataResult.failure("audio playback failed", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
      * Handles notification that the Android media player is ready.
      *
      * If playing audio is allowed the media player is started, if not it is released.
@@ -843,14 +857,14 @@ public final class BridgeAudioUnit extends BridgeUnit
             synchronized (this)
             {
                 if ((player == null) || (mediaPlayer != player)) return;
-                if (audioMode.allowsOutput() == false)
+                if (shuttingDown || (audioMode.allowsOutput() == false))
                 {
-                    releaseMediaPlayer(player);
+                    releaseMediaPlayer();
                     return;
                 }
                 player.start();
-                audioPlayback.setStatus(AudioPlayback.Status.PLAYING);
-                eventData = audioPlayback.buildStatusData();
+                mediaPlayback.status = AudioPlayback.Status.PLAYING;
+                eventData = mediaPlayback.buildStatusData();
             }
         }
         catch (RuntimeException e)
@@ -863,47 +877,57 @@ public final class BridgeAudioUnit extends BridgeUnit
     }
 
     /**
-     * Finalizes the active media playback session and publishes its final status.
+     * Finalizes the current item, advances the queue, and publishes completed or failed items.
      *
      * @param   player          Android @c MediaPlayer instance that raised the callback
      * @param   status          completed or error status
      */
     private void mediaPlaybackFinished(MediaPlayer player, AudioPlayback.Status status)
     {
-        Map<String, Object> eventData;
+        List<Map<String, Object>> events = new ArrayList<>();
         synchronized (this)
         {
             // Ignore callbacks belonging to a player that has already been replaced or stopped.
             if ((player == null) || (mediaPlayer != player)) return;
-            audioPlayback.setStatus(status);
-            eventData = audioPlayback.buildStatusData();
-            releaseMediaPlayer(player);
+            mediaPlayback.status = status;
+            Map<String, Object> finished = mediaPlayback.buildStatusData();
+            events.add(finished);
+            releaseMediaPlayer();
+            while ((shuttingDown == false) && (audioMode.allowsOutput()) && (mediaPlaybackQueue.isEmpty() == false))
+            {
+                AudioPlayback next = mediaPlaybackQueue.removeFirst();
+                prepareMediaPlayback(next);
+                if (mediaPlayer != null)
+                {
+                    finished.put("next", MapUtils.createMap("id", next.id, "source", next.source));
+                    break;
+                }
+                events.add(next.buildStatusData());
+            }
         }
-        publishEvent(BridgeProtocol.MODULE_AUDIO, BridgeProtocol.ACTION_PLAY, eventData);
+        for (Map<String, Object> event : events)
+            publishEvent(BridgeProtocol.MODULE_AUDIO, BridgeProtocol.ACTION_PLAY, event);
     }
 
     /**
-     * Releases the Android media player.
-     *
-     * @param   mediaPlayer     Android @c MediaPlayer instance to release
+     * Releases the current Android @c MediaPlayer instance.
      */
-    @Nullable
-    private synchronized void releaseMediaPlayer(MediaPlayer mediaPlayer)
+    private void releaseMediaPlayer()
     {
-        if (mediaPlayer == null) return;
-        boolean activePlayer = (this.mediaPlayer == mediaPlayer);
-        if (activePlayer) this.mediaPlayer = null;
+        MediaPlayer player = mediaPlayer;
+        mediaPlayer = null;
+        mediaPlayback = null;
+        if (player == null) return;
         try
         {
-            mediaPlayer.stop();
+            player.stop();
         }
         catch (RuntimeException ignored) {}
         try
         {
-            mediaPlayer.release();
+            player.release();
         }
         catch (RuntimeException ignored) {}
-        if (activePlayer) audioPlayback.reset();
     }
 
     /**
@@ -1288,13 +1312,14 @@ public final class BridgeAudioUnit extends BridgeUnit
     /**
      * Stops all audio playback.
      *
-     * Releases the Android media player and stops playing live audio.
+     * Clears queued media, releases the Android media player, and stops playing live audio.
      *
      * @return  this method always returns @c true
      */
     private synchronized boolean stopPlayback()
     {
-        releaseMediaPlayer(mediaPlayer);
+        mediaPlaybackQueue.clear();
+        releaseMediaPlayer();
         stopLivePlayback();
         BridgeLog.debug(TAG, "Audio playback stopped");
         return true;
@@ -1305,106 +1330,78 @@ public final class BridgeAudioUnit extends BridgeUnit
     //region *** CLASS AudioPlayback ***
 
     /**
-     * Helper class for managing audio playback details.
+     * A local file or URL and its playback status.
      */
     private static final class AudioPlayback
     {
-        /** Unique id for current playback operation. */
-        private String id = "";
+        /** Unique id for this playback operation. */
+        private final String id = UUID.randomUUID().toString();
 
         /** Audio source. */
-        private String source = "";
+        private final String source;
 
         /** Audio source type (URL or local file). */
-        private String type = "";
+        private final String type;
 
         /** Audio stream used for playing audio. */
-        private AudioChannel channel = AudioChannel.fromId(DEFAULT_AUDIO_CHANNEL);
+        private final AudioChannel channel;
 
-        /** Playback status. */
-        private Status status = Status.IDLE;
+        /** Playback status once preparation begins. */
+        private Status status;
+
+        /* *****************************************************************************************
+         * CONSTRUCTORS
+         ******************************************************************************************/
+
+        /**
+         * Creates an item for the specified source and output channel.
+         *
+         * @param   source          audio source
+         * @param   sourceType      audio source type (URL or local file)
+         * @param   channel         audio stream used for playing audio
+         */
+        AudioPlayback(String source, int sourceType, AudioChannel channel)
+        {
+            this.source = source;
+            this.type = (sourceType == BridgeProtocol.SOURCE_URL) ? "url" : "file";
+            this.channel = channel;
+        }
 
         /*******************************************************************************************
          * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 
         /**
-         * Copies the specified values to member variables.
+         * Builds a data map identifying the playback item.
          *
-         * @param   id          unique id for current playback operation
-         * @param   source      audio source
-         * @param   type        audio source type (URL or local file)
-         * @param   channel     audio channel used for playing audio
-         * @param   status      audio playback status
+         * @return  Java @c Map instance containing playback item data
          */
-        void set(String id, String source, String type, AudioChannel channel, Status status)
+        @NonNull
+        Map<String, Object> buildData()
         {
-            this.id = (id != null) ? id : "";
-            this.source = (source != null) ? source : "";
-            this.type = (type != null) ? type : "";
-            this.channel = channel;
-            this.status = status;
+            return MapUtils.createMap("id", id, "source", source, "type", type, "stream", channel.name());
         }
 
         /**
-         * Resets member variables to their initial values.
-         */
-        void reset()
-        {
-            id = "";
-            source = "";
-            type = "";
-            channel = AudioChannel.fromId(DEFAULT_AUDIO_CHANNEL);
-            status = Status.IDLE;
-        }
-
-        /**
-         * Sets the current playback status.
-         *
-         * @param   status     new playback status
-         */
-        void setStatus(Status status)
-        {
-            this.status = status;
-        }
-
-        /**
-         * Returns @c true if media player is available for playing audio.
-         *
-         * @return  @c true if media player is available for playing audio, @c false if unavailable
-         */
-        boolean isAvailable()
-        {
-            return (status != Status.PREPARING) && (status != Status.PLAYING);
-        }
-
-        /**
-         * Build a data map containing playback status data.
+         * Builds a data map containing playback item data and current status.
          *
          * @return  Java @c Map instance containing playback status data
          */
         @NonNull
         Map<String, Object> buildStatusData()
         {
-            if (status != Status.IDLE) return MapUtils.createMap(
-                "id", id,
-                "source", source,
-                "type", type,
-                "stream", channel.name(),
-                "status", status.name().toLowerCase());
-            else return MapUtils.createMap("status", status.name().toLowerCase());
+            Map<String, Object> data = buildData();
+            data.put("status", status.name().toLowerCase(java.util.Locale.ROOT));
+            return data;
         }
 
-        /*******************************************************************************************
-         * ENUMERATOR Status
+        /* *****************************************************************************************
+         * ENUMERATORS
          ******************************************************************************************/
 
-        /**
-         * Enumerator specifying audio playback status.
-         */
+        /** Playback status reported in unit status data and events. */
         enum Status
         {
-            IDLE,
             PREPARING,
             PLAYING,
             COMPLETED,

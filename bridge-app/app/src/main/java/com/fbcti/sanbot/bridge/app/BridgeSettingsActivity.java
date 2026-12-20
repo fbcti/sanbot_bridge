@@ -7,8 +7,10 @@ package com.fbcti.sanbot.bridge.app;
 import android.os.Bundle;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
+import android.support.v7.app.ActionBar;
 import android.support.v7.app.AppCompatActivity;
 import android.view.MenuItem;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Switch;
@@ -126,7 +128,14 @@ public class BridgeSettingsActivity extends AppCompatActivity
         super.onCreate(savedState);
         setContentView(R.layout.settings_activity);
         setTitle(R.string.title_settings);
-        if (getSupportActionBar() != null) getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+
+        ActionBar actionBar = getSupportActionBar();
+        if (actionBar != null) actionBar.setDisplayHomeAsUpEnabled(true);
+
+        View robotArtwork = findViewById(R.id.settings_robot_image);
+        float robotScale = getResources().getFraction(R.fraction.image_scale, 1, 1);
+        robotArtwork.setScaleX(robotScale);
+        robotArtwork.setScaleY(robotScale);
 
         // Set member variables corresponding to UI controls.
         robotNameEditText = findViewById(R.id.settings_robot_name_edit_text);

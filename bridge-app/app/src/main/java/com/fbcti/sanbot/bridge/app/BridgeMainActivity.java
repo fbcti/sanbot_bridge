@@ -4,15 +4,10 @@
  */
 package com.fbcti.sanbot.bridge.app;
 
-import com.fbcti.sanbot.bridge.BuildConfig;
-import com.fbcti.sanbot.bridge.R;
-import com.fbcti.sanbot.bridge.robot.DataResult;
-import com.fbcti.sanbot.bridge.util.BridgeLog;
-import com.fbcti.sanbot.bridge.util.StringUtils;
-
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
@@ -21,22 +16,28 @@ import android.os.Handler;
 import android.os.Looper;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
+import android.support.constraint.ConstraintLayout;
 import android.support.v4.app.ActivityCompat;
 import android.support.v4.content.ContextCompat;
 import android.support.v7.app.AlertDialog;
 import android.util.DisplayMetrics;
+import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.fbcti.sanbot.bridge.BuildConfig;
+import com.fbcti.sanbot.bridge.R;
+import com.fbcti.sanbot.bridge.robot.DataResult;
+import com.fbcti.sanbot.bridge.util.BridgeLog;
+import com.fbcti.sanbot.bridge.util.StringUtils;
 import com.sanbot.opensdk.base.BindBaseActivity;
 import com.sanbot.opensdk.beans.FuncConstant;
 import com.sanbot.opensdk.function.unit.SpeechManager;
@@ -52,8 +53,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * This class extends the Sanbot SDK @c BindBaseActivity class to provide a user interface that
  * allows the user to start, stop, and monitor a single BridgeService instance that represents the
- * background bridge service. The window displays both the bridge service status and  traffic log
- * messages.
+ * background bridge service. The left part of the window shows an image, the right part shows
+ * info cards specifying the bridge service status, the bridge address, the number of connected
+ * clients and the audio mode.
  *
  * The bridge service is automatically started when the activity is created. By default, the main
  * window is visible. The bridge service is responsible to relaunch it whenever another robot home
@@ -79,12 +81,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * robot a special emulator release of the application can be build that does not call any method
  * implemented by the Sanbot SDK.
  *
- * @version     1.1.001
- * @date        11 Dec 2026
+ * @version     1.1.002
+ * @date        17 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - removed traffic log from main screen and have image and info cards instead (1.1.002)
  * - code refactor (1.1.001)
  * - added icon and menu option linked to activity for configuring external modules (1.0.007)
  * - version number added to title bar (1.0.006)
@@ -101,7 +104,10 @@ public class BridgeMainActivity extends BindBaseActivity
     private static final int REQUIRED_PERMISSION_REQUEST_CODE = 1001;
 
     /** Number of milliseconds between scheduled updates of user interface controls. */
-    private static final long UI_REFRESH_POLL_INTERVAL_MS = 1000L;
+    private static final long UI_REFRESH_INTERVAL_MS = 1000L;
+
+    /** Rendered artwork width relative to its fitted bitmap height, including a small side margin. */
+    private static final float ROBOT_VISIBLE_WIDTH_RATIO = 788f / 1536f;
 
     /**
      * Maximum time to wait for a background request to finish on the user interface thread.
@@ -128,20 +134,23 @@ public class BridgeMainActivity extends BindBaseActivity
      * @{
      */
 
+    /** Image view representing bridge service status. */
+    private ImageView statusIconView;
+
     /** Text view control showing bridge service status. */
     private TextView statusTextView;
 
-    /** Scroll view control containing traffic log view. */
-    private ScrollView logScrollView;
+    /** Text view control showing bridge address and host. */
+    private TextView addressTextView;
 
-    /** Text view control showing traffic log messages. */
-    private TextView logTextView;
+    /** Text view showing number of client connections. */
+    private TextView clientCountTextView;
+
+    /** Text view showing audio mode. */
+    private TextView audioModeTextView;
 
     /** Full-screen overlay view used to show images. */
     private FrameLayout screenImageOverlayView;
-
-    /** String containing traffic log messages. */
-    private String logText;
 
     /** Currently displayed screen image bitmap. */
     private Bitmap screenImageBitmap;
@@ -243,6 +252,11 @@ public class BridgeMainActivity extends BindBaseActivity
         if (itemId == R.id.action_restart_service)
         {
             restartBridge();
+            return true;
+        }
+        if (itemId == R.id.action_diagnostics)
+        {
+            startActivity(new Intent(this, BridgeDiagnosticsActivity.class));
             return true;
         }
         if (itemId == R.id.action_stop_bridge)
@@ -349,14 +363,23 @@ public class BridgeMainActivity extends BindBaseActivity
         // Initialize user interface.
         activeActivityReference = new WeakReference<>(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(R.layout.bridge_activity);
+        setContentView(R.layout.main_activity);
         setTitle(getString(R.string.title_bridge_version,
             getString(R.string.title_bridge), BuildConfig.VERSION_NAME));
 
         // Set member variables corresponding to user interface controls.
         statusTextView = findViewById(R.id.bridge_status_text);
-        logScrollView = findViewById(R.id.log_scroll_view);
-        logTextView = findViewById(R.id.log_text);
+        statusIconView = findViewById(R.id.bridge_status_icon);
+        addressTextView = findViewById(R.id.bridge_address_text);
+        clientCountTextView = findViewById(R.id.bridge_clients_text);
+        audioModeTextView = findViewById(R.id.bridge_audio_mode_text);
+        View dashboardViewport = findViewById(R.id.bridge_dashboard_viewport);
+        dashboardViewport.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) ->
+        {
+            if ((right - left != oldRight - oldLeft) || (bottom - top != oldBottom - oldTop))
+                sizeImage(view);
+        });
 
         // Start bridge service if required permissions are granted. If not, request permissions.
         if (hasRequiredPermissions()) startService(new Intent(this, BridgeService.class));
@@ -1012,79 +1035,97 @@ public class BridgeMainActivity extends BindBaseActivity
     }
 
     /**
-     * Populates the service status text view control with the specified string.
+     * Size the image.
      *
-     * @param   value           string value representing bridge status
+     * The screen is split in two equal columns with a small gap between them. The image size is
+     * determined so it fits the left column.
+     *
+     * @param   viewport        screen viewport
      */
-    private void setStatusText(String value)
+    private void sizeImage(@NonNull View viewport)
     {
-        // Exit if the control has not yet been created.
-        if (statusTextView == null) return;
+        ImageView robot = findViewById(R.id.bridge_dashboard_view);
+        View row = findViewById(R.id.bridge_dashboard_row);
+        View dashboard = (View)row.getParent();
+        int contentHeight = viewport.getHeight() - dashboard.getPaddingTop() - dashboard.getPaddingBottom();
+        int contentWidth = viewport.getWidth() - dashboard.getPaddingStart() - dashboard.getPaddingEnd();
 
-        statusTextView.setText(value);
+        // Splits the screen in two equal columns with a 20 dp gap. The image width is the width of
+        // one of the columns.
+        float density = getResources().getDisplayMetrics().density;
+        int gap = Math.round(20 * density);
+        int imageWidth = (contentWidth - gap)/2;
+        if ((contentHeight <= 0) || (imageWidth <= 0)) return;
+
+        // Determine the image height.
+        float robotScale = getResources().getFraction(R.fraction.image_scale, 1, 1);
+        int fittedHeight = Math.min(contentHeight,
+            Math.round((float)imageWidth*robot.getDrawable().getIntrinsicHeight()/robot.getDrawable().getIntrinsicWidth()));
+        int imageHeight = Math.round(fittedHeight*robotScale);
+
+        // Set the image size.
+        ViewGroup.MarginLayoutParams robotLayout = (ViewGroup.MarginLayoutParams)robot.getLayoutParams();
+        robotLayout.width = (int) Math.ceil(imageHeight * ROBOT_VISIBLE_WIDTH_RATIO);
+        robotLayout.height = imageHeight;
+        robot.setLayoutParams(robotLayout);
+
+        ConstraintLayout.LayoutParams rowLayout = (ConstraintLayout.LayoutParams) row.getLayoutParams();
+        int preferredCardsWidth = Math.round(482*density);
+        rowLayout.matchConstraintMaxWidth = robotLayout.width + robotLayout.getMarginEnd() + preferredCardsWidth;
+        row.setLayoutParams(rowLayout);
     }
 
     /**
-     * Populates the traffic log text view control with the specified string.
+     * Updates the dashboard from the current bridge service.
      *
-     * If necessary, a message is put on the message queue of the associated scroll control to
-     * scroll to the bottom of the text view control.
-     *
-     * @param   value           string value representing traffic log
-     */
-    private void setLogText(String value)
-    {
-        // Exit if the control has not yet been created.
-        if (statusTextView == null) return;
-
-        // If text to display is already being shown there is nothing to do.
-        if (value == null) value = "";
-        if (value.equals(logText)) return;
-
-        // Set text.
-        logText = value;
-        if (logTextView != null) logTextView.setText(value);
-
-        scrollLogToBottom();
-    }
-
-    /**
-     * Scrolls the traffic log to the bottom after the updated text has been measured.
-     */
-    private void scrollLogToBottom()
-    {
-        if ((logScrollView == null) || (logTextView == null)) return;
-
-        logScrollView.post(() ->
-        {
-            int viewportHeight = logScrollView.getHeight() - logScrollView.getPaddingTop()
-                - logScrollView.getPaddingBottom();
-            int scrollY = Math.max(0, logTextView.getHeight() - viewportHeight);
-            logScrollView.scrollTo(0, scrollY);
-        });
-    }
-
-    /**
-     * Populate UI controls with actual values.
-     *
-     * If the BridgeService instance does not exist, the bridge status and traffic log text view
-     * controls are populated with initial texts. If it does exit, the controls are populated with
-     * the actual bridge status and traffic log retrieved from the service.
+     * The bridge status view, address view, connected client view and audio mode view are all
+     * updated.
      */
     private void refreshUIControls()
     {
-        BridgeService service = BridgeService.getInstance();
-        if (service == null)
-        {
-            setStatusText(getString(R.string.bridge_not_active));
-            setLogText(getString(R.string.log_waiting));
-            return;
-        }
+        if (statusTextView == null) return;
 
-        String bridgeStatus = service.getBridgeStatus(this);
-        String trafficLog = service.getTrafficLog();
-        setStatusText(bridgeStatus);
-        setLogText(StringUtils.isBlank(trafficLog) ? getString(R.string.log_waiting) : trafficLog);
+        BridgeService service = BridgeService.getInstance();
+        int status = (service != null) ? service.getBridgeStatus() : R.string.bridge_dashboard_stopped;
+        boolean listening = (status == R.string.bridge_dashboard_running);
+        String address = listening ? service.getDashboardAddress() : null;
+        int clients = listening ? service.getConnectedControlClientCount() : 0;
+
+        String statusText = getString(status);
+        if (statusText.contentEquals(statusTextView.getText()) == false)
+        {
+            statusTextView.setText(statusText);
+            int statusColor = R.color.bridge_dashboard_inactive;
+            if (listening) statusColor = R.color.bridge_dashboard_active;
+            else if ((status == R.string.bridge_dashboard_starting)
+                    || (status == R.string.bridge_dashboard_restarting))
+                statusColor = R.color.bridge_dashboard_waiting;
+            else if (status == R.string.bridge_dashboard_listener_failed)
+                statusColor = R.color.bridge_dashboard_failed;
+
+            statusIconView.setImageTintList(ColorStateList.valueOf(ContextCompat.getColor(this, statusColor)));
+        }
+        addressTextView.setText(address != null ? address : getString(R.string.bridge_dashboard_unavailable));
+        clientCountTextView.setText(getString(R.string.bridge_dashboard_client_count, clients));
+        audioModeTextView.setText(service != null
+            ? audioModeLabel(service.getAudioMode()) : R.string.bridge_dashboard_unavailable);
+    }
+
+    /**
+     * Returns the dashboard label for the selected audio mode.
+     *
+     * @param   mode            audio mode
+     */
+    private int audioModeLabel(@NonNull BridgeService.AudioMode mode)
+    {
+        switch (mode)
+        {
+            case IN: return R.string.bridge_dashboard_audio_input;
+            case OUT: return R.string.bridge_dashboard_audio_output;
+            case INOUT: return R.string.bridge_dashboard_audio_input_output;
+            case NONE: return R.string.bridge_dashboard_audio_off;
+            default: return R.string.bridge_dashboard_unavailable;
+        }
     }
 
     //endregion
@@ -1096,7 +1137,7 @@ public class BridgeMainActivity extends BindBaseActivity
      */
     private final class UiUpdateRunnable implements Runnable
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -1111,7 +1152,7 @@ public class BridgeMainActivity extends BindBaseActivity
         public void run()
         {
             refreshUIControls();
-            uiHandler.postDelayed(this, UI_REFRESH_POLL_INTERVAL_MS);
+            uiHandler.postDelayed(this, UI_REFRESH_INTERVAL_MS);
         }
     }
 

@@ -34,13 +34,13 @@ public abstract class BridgeResponse
     public static final int CODE_NOT_FOUND = 404;
 
     /** HTTP-like status code for an unsupported method or operation. */
-    public static final int CODE_NOT_ALLOWED = 405;
+    // public static final int CODE_NOT_ALLOWED = 405;
 
     /** HTTP-like status code for invalid command data. */
     public static final int CODE_NOT_ACCEPTABLE = 406;
 
     /** HTTP-like status code for an unavailable exclusive resource. */
-    public static final int CODE_CONFLICT = 409;
+    // public static final int CODE_CONFLICT = 409;
 
     /** HTTP-like status code for a request payload that exceeds the accepted size. */
     public static final int CODE_PAYLOAD_TOO_LARGE = 413;

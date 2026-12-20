@@ -107,12 +107,16 @@ The local UI retains the latest 50 traffic-log entries. Each displayed message i
 From a maintenance perspective, the most important thing to understand is that SanbotBridge is not just a UI app. It is a service-oriented integration layer between Android, the Sanbot robot SDK, optional emulator behavior, and remote control clients. Most changes should therefore be evaluated in terms of request routing, unit behavior, configuration persistence, and compatibility across both robot and emulator modes.
 
 ## Version history
-
+- **1.1.002 (Dec 2026)**
+  - NEW: PING/PONG keep-alive added for WebSocket connection so stale connections are cleaned up
+  - NEW: Added bridge events for Android text-to-speech status
+  - NEW: `command:audio:play` now accepts `queue` parameter to allow queueing media items to be played 
+  - CHANGE: changed main application screen to grapgical status view, traffic log moved to `Dagnostics` screen 
 - **1.1.001 (Dec 2026)**
   - NEW: Added audio streaming over WebSocket `/audio` path.
   - CHANGE: Changed payload for `command:info:volume` and `command:audio:volume` messages
   - CHANGE: WebSocket path for commands, responses and events change to `/json`
-  - REFACTOR: complete code refactor (1.1.001)
+  - REFACTOR: complete code refactor
 - **1.0.007 (Oct 2026)**
   - NEW: External module configuration and management added. New messages are `info:external:modules`, `command:external:start` and `command:external:stop`.
 - **1.0.006 (Oct 2026)**

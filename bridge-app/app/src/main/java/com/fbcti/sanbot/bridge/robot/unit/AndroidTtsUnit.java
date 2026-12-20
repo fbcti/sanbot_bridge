@@ -17,6 +17,7 @@ import android.support.annotation.Nullable;
 import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.DataResult;
+import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,12 +43,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * text requested by a previous command. If a @c flush request parameter with value @c true is added
  * to the request the command is executed immediately, interrupting the current text.
  *
- * @version     1.1.001
- * @date        10 Dec 2026
+ * @version     1.1.002
+ * @date        17 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - added broadcast of speech progress event (1.1.002)
  * - code refactor (1.1.001)
  * - @c flush parameter added to @c speak request to cancel current and queued text-to-speech
  *   operations (1.0.004)
@@ -58,6 +61,9 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
 
     /** Human-readable name of this text-to-speech unit. */
     public static final String TTS_NAME = ANDROID_TTS_NAME;
+
+    /** Engine value in speech events when there is no Sanbot SDK engine ID. */
+    private static final int ANDROID_SPEAK_EVENT_ENGINE = -1;
 
     /** Maximum time to wait for Android TextToSpeech API initialization. */
     private static final long ANDROID_TTS_INIT_TIMEOUT_MS = 5000L;
@@ -228,7 +234,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
         if (speechManager == null) return DataResult.notavailable("TextToSpeech");
 
         // Create a unique utterance id.
-        String utteranceId = "android-tts-" + System.currentTimeMillis();
+        String utteranceId = "android-tts-" + UUID.randomUUID();
 
         // Get queue parameter parameter.
         Object flush = (params.containsKey("flush")) ? params.get("flush") : false;
@@ -421,10 +427,10 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
             speechManager = initTts(requestedEngine);
             if (isTtsReady() == false) return DataResult.failure(ttsStatus, params);
 
+            ttsEngine = requestedEngine;
             DataResult result = applyTtsParams(params);
             if (result.isFailure() == false) return result;
         }
-        ttsEngine = requestedEngine;
         return DataResult.success(params);
     }
 
@@ -513,6 +519,9 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
             ttsStatus = failureStatus;
             return null;
         }
+
+        // Add progress listener.
+        speechManager.setOnUtteranceProgressListener(new UtteranceProgressListener());
         return speechManager;
     }
 
@@ -592,6 +601,7 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
         {
             try
             {
+                speechManager.setOnUtteranceProgressListener(null);
                 speechManager.stop();
                 speechManager.shutdown();
             }
@@ -825,6 +835,96 @@ public final class AndroidTtsUnit extends BridgeTtsUnit
         if (parts.length == 1) return new Locale(parts[0]);
         if (parts.length == 2) return new Locale(parts[0], parts[1].toUpperCase(Locale.US));
         return new Locale(parts[0], parts[1].toUpperCase(Locale.US), parts[2]);
+    }
+
+    //endregion
+
+    //region *** CLASS UtteranceProgressListener
+
+    /**
+     * Receives speech synthesis callback invocations.
+     */
+    class UtteranceProgressListener extends android.speech.tts.UtteranceProgressListener
+    {
+        /* *****************************************************************************************
+         * PUBLIC METHODS
+         ******************************************************************************************/
+
+        /**
+         * Called if speech synthesis starts.
+         *
+         * The event is relayed to the bridge service.
+         *
+         * @param   utteranceId     unique utterance id
+         */
+        @Override
+        public void onStart(String utteranceId)
+        {
+            publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap(
+                "id", utteranceId, "engine", ANDROID_SPEAK_EVENT_ENGINE, "status", "speaking", "progress", 0));
+        }
+
+        /**
+         * Called if speech synthesis has completed.
+         *
+         * The event is relayed to the bridge service.
+         *
+         * @param   utteranceId     unique utterance id
+         */
+        @Override
+        public void onDone(String utteranceId)
+        {
+            publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap(
+                "id", utteranceId, "engine", ANDROID_SPEAK_EVENT_ENGINE, "status", "done", "progress", 100));
+        }
+
+        /**
+         * Called if speech synthesis is stopped or flushed from queue.
+         *
+         * Speech synthesis can be stopped when already in progress, or flushed from the queue
+         * before it is started.
+         *
+         * The event is relayed to the bridge service.
+         *
+         * @param   utteranceId     unique utterance id
+         * @param   interrupted     true if speech was stopped
+         */
+        @Override
+        public void onStop(String utteranceId, boolean interrupted)
+        {
+            String status = (interrupted) ? "stopped" : "flushed";
+            publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap(
+                "id", utteranceId, "engine", ANDROID_SPEAK_EVENT_ENGINE, "status", status));
+        }
+
+        /**
+         * Called if an error with a specified error code occurs.
+         *
+         * The event is relayed to the bridge service.
+         *
+         * @param   utteranceId     unique utterance id
+         * @param   errorCode       error code
+         */
+        @Override
+        public void onError(String utteranceId, int errorCode)
+        {
+            publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap(
+                "id", utteranceId, "engine", ANDROID_SPEAK_EVENT_ENGINE, "status", "error", "code", errorCode));
+        }
+
+        /**
+         * Called if an error with no specified error code occurs.
+         *
+         * The event is relayed to the bridge service.
+         *
+         * @param   utteranceId     unique utterance id
+         */
+        @Override
+        public void onError(String utteranceId)
+        {
+            publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap(
+                "id", utteranceId, "engine", ANDROID_SPEAK_EVENT_ENGINE, "status", "error", "code", TextToSpeech.ERROR));
+        }
     }
 
     //endregion

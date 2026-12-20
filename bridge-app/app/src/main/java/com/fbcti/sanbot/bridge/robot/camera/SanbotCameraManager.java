@@ -16,12 +16,12 @@ import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeAudioManager;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeCameraManager;
 import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
-import com.fbcti.sanbot.bridge.robot.media.VideoFrameBuffer;
 import com.fbcti.sanbot.bridge.robot.media.FaceCaptureBuffer;
+import com.fbcti.sanbot.bridge.robot.media.Image;
+import com.fbcti.sanbot.bridge.robot.media.VideoFrameBuffer;
 import com.fbcti.sanbot.bridge.transport.BridgeEvent;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
 import com.fbcti.sanbot.bridge.util.BridgeLog;
-import com.fbcti.sanbot.bridge.robot.media.Image;
 import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
 import com.fbcti.sanbot.bridge.util.ValueUtils;
@@ -1185,7 +1185,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
      */
     private final class FrameListener implements MediaStreamListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -1252,7 +1252,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
      */
     private final class FaceDetectListener implements FaceRecognizeListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -1290,7 +1290,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             }
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 
@@ -1373,7 +1373,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         /** Human-readable stream status. */
         private String status = "not initialized";
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1388,7 +1388,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             this.name = name;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 
@@ -1531,7 +1531,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         /** Pixel format. */
         private final PixelFormat pixelFormat;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1565,7 +1565,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             this.id = pixelFormat.name().toLowerCase();
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -1595,7 +1595,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             else return "invalid";
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 
@@ -1662,7 +1662,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
         /** Image type. */
         private final Image.Type imageType;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1691,7 +1691,7 @@ public final class SanbotCameraManager implements BridgeCameraManager, BridgeAud
             }
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 

@@ -240,7 +240,7 @@ public final class SanbotLedUnit extends BridgeUnit
      */
     private class SanbotWhiteLightBrightnessListener implements WhiteLightBrightnessListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 

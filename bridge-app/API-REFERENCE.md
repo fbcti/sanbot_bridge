@@ -60,7 +60,7 @@ When `full` access is unavailable, Bridge falls back to `module` access. An expl
 ## WebSocket session flow
 
 1. Connect to the WebSocket endpoint.
-2. Send `bridge:authorize` in the first WebSocket frame within 60 seconds of connecting. Use `type: "command"` and include `key`, `client`, and `level` in `data`. A client that provides an external module includes `provides`. A module-limited consumer includes `uses`. The bridge closes idle connections when the authorization read times out. It sends close code `1008` if the initial request fails authorization.
+2. Send `bridge:authorize` within 60 seconds of connecting. Use `type: "command"` and include `key`, `client`, and `level` in `data`. A client that provides an external module includes `provides`. A module-limited consumer includes `uses`. The bridge ignores other requests while waiting for authorization. It closes the connection if the deadline expires or the authorization request fails. An invalid authorization request receives close code `1008`.
 3. Request `full` for unrestricted command access, `module` for commands limited to the module named by `uses`, or `read` for non-command access.
 4. The `client` field is required identity metadata. The optional `provides` field registers the external module implemented by that connection. Internal Bridge module names and names provided by another active connection are rejected. The optional `uses` field specifies a command-access scope and does not register a provider.
 5. Only one connection may hold `full` access. `read` and module-specific levels are not exclusive.
@@ -85,6 +85,8 @@ Authorization request:
 ```
 
 The successful response message is the effective granted level. Its `data` object echoes `client` and `level`, plus effective `provides` and `uses` values when present. The API key is validated before any access is granted. Module access allows commands only in the module identified by `uses`. Full access allows every Bridge command. Bridge routes requests for a registered external module to the connection that provided it.
+
+The Bridge checks authorized `/json` sessions every 20 seconds with a WebSocket Ping. A client must return a Pong with the same payload within five seconds. The Bridge also probes the current full-access holder when another valid client requests full access, so that request can take over if the old session has gone stale. Checks are deferred while the Bridge is handling a request on the session being checked.
 
 Once registered, an external module name remains known until Bridge restarts. If its provider sconnects, subsequent requests still use outbound routing and return a client-unavailable error instead of being handled as an unknown internal request. Another client may reconnect and provide the same module after the previous provider is no longer active.
 
@@ -912,15 +914,21 @@ Sets the Bridge-wide audio mode. Send `{"mode":"in"}` as the request data, or as
 The Bridge starts in `inout`. A successful response includes the applied mode in `data.result.mode`. A missing or invalid mode returns `400`. Disabling output stops current playback and requests cancellation of TTS. Existing audio WebSockets stay open when a mode pauses microphone delivery.
 
 ### command:audio:play
-Instructs the robot to start playing audio from a URL or local audio file. The payload for this request is
+Plays or queues audio from a URL or a local audio file. For example
 ```json
 {
-  "<channel>":: (optional) channel on which to pla audio,
-  "url": (optional) HTTP(S) audio URL,
-  "filename": (optional) file name relative to SanbotBridge/audio
+  "channel": "music",
+  "filename": "example.wav",
+  "queue": true
 }
-Supported channels are `system`, `music`, `alarm`, `notification` and `tts`. At least `url` or `filename` must be specified, if both are specified `url` takes precedence.
 ```
+Supported channels are `system`, `music`, `alarm`, `notification`, and `tts`. Use `true` to mute and `false` to unmute. Unsupported channels are ignored. If no valid entry remains, the Bridge returns `406`.
+
+Specify an HTTP(S) `url` or a `filename` relative to `SanbotBridge/audio`. If both are present, `url` takes precedence. The optional `channel` defaults to `music`. Supported channels are `system`, `music`, `alarm`, `notification`, and `tts`.
+
+Set `queue` to `true` to append the item to the playback queue. An idle player starts preparing it immediately. Otherwise items play in the order received, and the player skips failed items. Set `queue` to `false` or omit it to interrupt the current item, clear the queue, and start playing the requested item.
+
+The response includes the item's playback ID and its initial `position`: `0` means preparation started immediately, `1` is the first waiting item, `2` is the second, and so on. Playback events use the same ID and report the playback status.
 
 ### command:audio:record
 Instructs the robot to start recording audio. The payload for this request is
@@ -933,7 +941,7 @@ Instructs the robot to start recording audio. The payload for this request is
 If `duration` is 0 or not specified the default value defined in the audio unit is applied. If `save` is `true`, the audio data will be saved to a file with a name constructed from the current date and time. If `save` has a string value that value is used as the filename. Specifying the file extension is optional, if not present a `wav` extension is added.
 
 ### command:audio:stop
-Instructs the robot to stop audio playback or audio recording. The payload for this request is empty.
+Stops audio playback and recording and clears any queued media. Disabling audio output also clears the media queue. The payload for this request is empty.
 
 ### command:audio:list
 Instructs the robot to a list of available audio recordings.
@@ -1018,6 +1026,9 @@ Instructs the robot to start listening. The payload for this request is
 }
 ```
 If the language is not specified the current configured language will be used.
+
+### command:speech:sleep
+Instructs the robot to stop listening. The payload for this request is empty.
 
 ### command:battery:config
 Instructs the robot to update the battery charging properties. The payload for this request is:
@@ -1163,7 +1174,7 @@ Every event has the following envelope. The event id is generated by the bridge 
 }
 ```
 
-Sensor events are emitted only when the corresponding sensor is enabled. Orientation and infrared events are filtered using their configured sensitivity; infrared events are also rate-limited by their configured update interval. Speech-recognition events require the Sanbot ASR unit. The `event:speech:speak` event is emitted by the Sanbot TTS unit; the Android TTS unit does not publish an equivalent callback event.
+Sensor events are emitted only when the corresponding sensor is enabled. Orientation and infrared events are filtered using their configured sensitivity; infrared events are also rate-limited by their configured update interval. Speech-recognition events require the Sanbot ASR unit. Both TTS units publish `event:speech:speak`.
 
 ### event:robot:move
 
@@ -1369,12 +1380,16 @@ Indicates that audio playback started, completed, or failed. The event data is
   "id": "playback-1",
   "source": "audio/example.mp3",
   "type": "file",
-  "channel": "music",
-  "status": "playing"
+  "stream": "MUSIC",
+  "status": "completed",
+  "next": {
+    "id": "playback-2",
+    "source": "https://example.com/next.mp3"
+  }
 }
 ```
 
-The event status is `playing`, `completed`, or `error`.
+The event status is `playing`, `completed`, or `error`. When the current item completes or fails and the Bridge starts preparing another item from the queue, the event includes `next` with that item's playback ID and source. If no item starts preparing, the event omits `next`. A later stop or replacement can still interrupt the selected item.
 
 ### event:audio:record
 
@@ -1443,13 +1458,22 @@ Indicates that speech recognition reported an error. The event data is
 
 ### event:speech:speak
 
-Reports Sanbot speech-synthesis progress. The event data is
+Reports speech synthesis progress or an error fpr instance
 
 ```json
 {
-  "id": 1,
+  "id": "1",
   "engine": 0,
+  "status": "speaking",
   "progress": 50
 }
 ```
-
+or 
+```json
+{
+  "id": "1",
+  "engine": 0,
+  "status": "error",
+  "code": -1
+}
+```

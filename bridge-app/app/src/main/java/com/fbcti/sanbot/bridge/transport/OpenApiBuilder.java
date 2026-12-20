@@ -77,7 +77,7 @@ final class OpenApiBuilder
         new Endpoint("audio", "volume", "{\"music\":50,\"tts\":75}", true),
         new Endpoint("audio", "mute", "{\"music\":true,\"tts\":false}", true),
         new Endpoint("audio", "mode", "{\"mode\":\"in\"}", true),
-        new Endpoint("audio", "play", "{\"channel\":\"music\",\"filename\":\"example.wav\"}", true),
+        new Endpoint("audio", "play", "{\"channel\":\"music\",\"filename\":\"example.wav\",\"queue\":true}", true),
         new Endpoint("audio", "record", "{\"duration\":5,\"save\":\"example.wav\"}"),
         new Endpoint("audio", "stop", "{}"),
         new Endpoint("audio", "list", "{}"),
@@ -91,6 +91,7 @@ final class OpenApiBuilder
         new Endpoint("speech", "say", "{\"text\":\"Hello from Sanbot!\"}", true),
         new Endpoint("speech", "stop", "{}"),
         new Endpoint("speech", "listen", "{\"language\":\"en\"}"),
+        new Endpoint("speech", "sleep", "{}"),
         new Endpoint("battery", "config", "{\"mode\":\"auto\",\"level\":20}", true),
         new Endpoint("battery", "charge", "{\"cancel\":true}"),
         new Endpoint("external", "start", "{\"module\":\"flowrunner\"}", true),
@@ -252,6 +253,7 @@ final class OpenApiBuilder
         if (setsVolume) operation.addProperty("description", "Set the volume for music, tts, system, alarm, or notification. Use channel names as JSON keys with integers from 0 to 100.");
         if (setsMute) operation.addProperty("description", "Mute or unmute music, tts, system, alarm, or notification. Use channel names as JSON keys with true to mute and false to unmute.");
         if (audioCommand && "mode".equals(action)) operation.addProperty("description", "Set Bridge audio mode to none, in, out, or inout. Input controls live microphone delivery. Output controls speaker playback and text-to-speech.");
+        if (audioCommand && "play".equals(action)) operation.addProperty("description", "Play a local audio file or URL. Set queue to true to append it. The default (false) replaces current and pending media.");
 
         if (publicEndpoint == false)
         {
@@ -587,7 +589,7 @@ final class OpenApiBuilder
         /** Flag specifying if a payload body is required. */
         final boolean bodyRequired;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 

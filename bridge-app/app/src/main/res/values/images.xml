@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="drawable" name="image_robot_main">@drawable/robot_main_2</item>
+    <item type="drawable" name="image_robot_settings">@drawable/robot_settings_2</item>
+</resources>

@@ -34,38 +34,26 @@
 
             <Button
                 android:id="@+id/modules_add_button"
+                style="@style/BridgeButton.Secondary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:backgroundTint="@color/top_bar_bg"
-                android:paddingLeft="24dp"
-                android:paddingRight="24dp"
-                android:text="@string/modules_add"
-                android:textAllCaps="false"
-                android:textColor="@android:color/background_light" />
+                android:text="@string/modules_add" />
 
             <Button
                 android:id="@+id/modules_delete_button"
+                style="@style/BridgeButton.Secondary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
-                android:backgroundTint="@color/top_bar_bg"
-                android:paddingLeft="24dp"
-                android:paddingRight="24dp"
-                android:text="@string/modules_delete"
-                android:textAllCaps="false"
-                android:textColor="@android:color/background_light" />
+                android:text="@string/modules_delete" />
 
             <Button
                 android:id="@+id/modules_save_button"
+                style="@style/BridgeButton.Primary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
-                android:backgroundTint="@color/top_bar_bg"
-                android:paddingLeft="24dp"
-                android:paddingRight="24dp"
-                android:text="@string/modules_save"
-                android:textAllCaps="false"
-                android:textColor="@android:color/background_light" />
+                android:text="@string/modules_save" />
         </LinearLayout>
     </LinearLayout>
 

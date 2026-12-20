@@ -46,12 +46,13 @@ import java.util.Set;
  * Both actions use an explicit component containing the configured Android package and service.
  * Repeated @c ACTION_MODULE_START requests must be handled by the client.
  *
- * @version     1.1.001
- * @date        10 Dec 2026
+ * @version     1.1.002
+ * @date        16 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.007
  * @changelog
+ * - empty @c modules.json files is treated as empty module list instead of error (1.1.002)
  * - code refactor (1.1.001)
  * - implemented managed external module initialization and lifecycle control (1.0.007)
  */
@@ -237,7 +238,7 @@ public class ExternalModulesUnit extends BridgeUnit
      *
      * The JSON object containing external module definitions is read from the file. If valid, each
      * external module definition is parsed to obtain a Module instance that is added to the list
-     * of configured external modules.
+     * of configured external modules. A blank file represents an empty registry.
      *
      * @return  @c true if external modules were successfully read, or @c false on failure
      */
@@ -249,7 +250,9 @@ public class ExternalModulesUnit extends BridgeUnit
         try
         {
             File moduleFile = new File(context.getFilesDir(), MODULE_CONFIG_FILE);
-            moduleRegistry = JsonUtils.parseJsonObject(FileUtils.readTextFile(moduleFile), null);
+            String contents = FileUtils.readTextFile(moduleFile);
+            if (contents.trim().isEmpty()) return true;
+            moduleRegistry = JsonUtils.parseJsonObject(contents, null);
             if (moduleRegistry == null) return warning("File " + MODULE_CONFIG_FILE + " is not a valid external module config file");
         }
         catch (Exception e)
@@ -476,7 +479,7 @@ public class ExternalModulesUnit extends BridgeUnit
         /** Configuration revision number. */
         long configurationRevision;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -502,7 +505,7 @@ public class ExternalModulesUnit extends BridgeUnit
             this.autoStart = autoStart;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 
@@ -549,7 +552,7 @@ public class ExternalModulesUnit extends BridgeUnit
      */
     public interface Host
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PACKAGE-PRIVATE METHODS
          ******************************************************************************************/
 

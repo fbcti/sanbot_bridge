@@ -15,6 +15,7 @@ import com.fbcti.sanbot.bridge.app.BridgeServiceHost;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.camera.interfaces.BridgeCameraManager;
+import com.fbcti.sanbot.bridge.robot.media.Image;
 import com.fbcti.sanbot.bridge.robot.media.VideoFrameBuffer;
 import com.fbcti.sanbot.bridge.transport.BridgeEvent;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
@@ -22,7 +23,6 @@ import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.CameraResolution;
 import com.fbcti.sanbot.bridge.util.ColorMap;
 import com.fbcti.sanbot.bridge.util.CommonUtils;
-import com.fbcti.sanbot.bridge.robot.media.Image;
 import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
 
@@ -1969,7 +1969,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Countdown latch. */
         private final CountDownLatch usbReady;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -1987,7 +1987,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             this.usbReady = usbReady;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2047,7 +2047,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
      */
     private final class FrameListener implements VideoStream.NewFrameListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2154,7 +2154,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Human-readable stream status. */
         private String status = "not initialized";
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -2169,7 +2169,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             this.name = "shared";
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 
@@ -2323,7 +2323,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Score assigned to capture mode. */
         private final int score;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -2346,7 +2346,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             this.score = score(videoMode);
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2376,7 +2376,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             return  resolution + ", " + format + ", " + videoMode.getFps() + "fps";
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 
@@ -2588,7 +2588,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
         /** Colors used to decode depth and infrared data. */
         private final ColorMap.Color[] colors;
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * CONSTRUCTORS
          ******************************************************************************************/
 
@@ -2646,7 +2646,7 @@ public final class OrbbecCameraManager implements BridgeCameraManager
             colors = ((captureMode.sensorType != SensorType.COLOR) && ((id != DECODE_RAW))) ? ColorMap.getPalette(id >> 4) : null;
         }
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PRIVATE METHODS
          ******************************************************************************************/
 

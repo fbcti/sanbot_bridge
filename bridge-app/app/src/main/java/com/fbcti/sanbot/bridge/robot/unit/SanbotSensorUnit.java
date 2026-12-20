@@ -20,14 +20,17 @@ import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.ValueUtils;
 import com.sanbot.opensdk.function.unit.HardWareManager;
 import com.sanbot.opensdk.function.unit.SystemManager;
-//import com.sanbot.opensdk.function.unit.interfaces.hardware.ChargeStatusListener;
-//import com.sanbot.opensdk.function.unit.interfaces.hardware.GravityDataListener;
+import com.sanbot.opensdk.function.unit.interfaces.hardware.ChargeStatusListener;
+import com.sanbot.opensdk.function.unit.interfaces.hardware.GravityDataListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.GyroscopeListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.InfrareListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.ObstacleListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.PIRListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.TouchSensorListener;
 import com.sanbot.opensdk.function.unit.interfaces.hardware.VoiceLocateListener;
+import com.sanbot.opensdk.function.unit.interfaces.system.KeyStatusListener;
+import com.sanbot.opensdk.function.unit.interfaces.system.ObstacleStatusListener;
+import com.sanbot.opensdk.function.unit.interfaces.system.WheelObstacleStatusListener;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -77,7 +80,7 @@ import java.util.Map;
  * @changelog
  * - code refactor (1.1.001)
  *
- * @todo    21/09/2026 - Check PO sensors, remove if not supported.
+ * @todo    21/09/2026 - Check POC sensors, remove if not supported.
  */
 public final class SanbotSensorUnit extends BridgeUnit
 {
@@ -123,19 +126,19 @@ public final class SanbotSensorUnit extends BridgeUnit
     private final BridgeVoiceLocateListener voiceLocateListener = new BridgeVoiceLocateListener();
 
     /** POC: Gravity sensor event listener. */
-    // private final BridgeGravityListener gravityListener = new BridgeGravityListener();
+    private final BridgeGravityListener gravityListener = new BridgeGravityListener();
 
     /** POC: Charge sensor status event listener. */
-    // private final BridgeChargeStatusListener chargeStatusListener = new BridgeChargeStatusListener();
+    private final BridgeChargeStatusListener chargeStatusListener = new BridgeChargeStatusListener();
 
     /** POC: System obstacle status sensor event listener. */
-    // private final BridgeSystemObstacleListener systemObstacleListener = new BridgeSystemObstacleListener();
+    private final BridgeSystemObstacleListener systemObstacleListener = new BridgeSystemObstacleListener();
 
     /** POC: Wheel obstacle sensor event listener. */
-    // private final BridgeWheelObstacleListener wheelObstacleListener = new BridgeWheelObstacleListener();
+    private final BridgeWheelObstacleListener wheelObstacleListener = new BridgeWheelObstacleListener();
 
     /** POC: Key status sensor event listener. */
-    // private final BridgeKeyStatusListener keyStatusListener = new BridgeKeyStatusListener();
+    private final BridgeKeyStatusListener keyStatusListener = new BridgeKeyStatusListener();
 
     /** Flag specifying if touch sensor event listener is registered. */
     private volatile boolean touchListenerRegistered = false;
@@ -596,11 +599,11 @@ public final class SanbotSensorUnit extends BridgeUnit
         // Set event listener if the sensor is enabled and not already registered.
         if ((BuildConfig.DEBUG == false) || (pocListenerRegistered) || (systemManager == null)) return;
         BridgeLog.debug(TAG, "Add event listener for proof-of-concept sensors");
-    //    hardwareManager.setOnHareWareListener(chargeStatusListener);
-    //    hardwareManager.setOnHareWareListener(gravityListener);
-    //    systemManager.setOnObstacleStatusListener(systemObstacleListener);
-    //    systemManager.setOnWheelObstacleStatusListener(wheelObstacleListener);
-    //    systemManager.setKeyStatusListener(keyStatusListener);
+        hardwareManager.setOnHareWareListener(chargeStatusListener);
+        hardwareManager.setOnHareWareListener(gravityListener);
+        systemManager.setOnObstacleStatusListener(systemObstacleListener);
+        systemManager.setOnWheelObstacleStatusListener(wheelObstacleListener);
+        systemManager.setKeyStatusListener(keyStatusListener);
 
         pocListenerRegistered = true;
     }
@@ -648,7 +651,7 @@ public final class SanbotSensorUnit extends BridgeUnit
      */
     private final class BridgeTouchListener implements TouchSensorListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -701,7 +704,7 @@ public final class SanbotSensorUnit extends BridgeUnit
      */
     private final class BridgeOrientationListener implements GyroscopeListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -751,7 +754,7 @@ public final class SanbotSensorUnit extends BridgeUnit
      */
     private final class BridgeObstacleListener implements ObstacleListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -784,7 +787,7 @@ public final class SanbotSensorUnit extends BridgeUnit
      */
     private final class BridgePassiveIRListener implements PIRListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -820,7 +823,7 @@ public final class SanbotSensorUnit extends BridgeUnit
      */
     private final class BridgeActiveIRListener implements InfrareListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -855,7 +858,7 @@ public final class SanbotSensorUnit extends BridgeUnit
      */
     private final class BridgeVoiceLocateListener implements VoiceLocateListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -882,97 +885,95 @@ public final class SanbotSensorUnit extends BridgeUnit
 
     //region *** PROOF-OF-CONCEPT ***
 
-    /*
+    /**
      * POC: Receives charge status callback invocations.
-     *
+     */
     private static class BridgeChargeStatusListener implements ChargeStatusListener
     {
-         *
+        /**
          * Called if charge status event is received.
          *
          *
          * @param   i1          to be determined
          * @param   i2          to be determined
-         *
+         */
         @Override
         public void onChargeStatus(int i1, int i2)
         {
             BridgeLog.apievent("SanbotSDK", "ChargeStatusListener", "onChargeStatus", i1, i2);
         }
-    }*/
+    }
 
-    /*
+    /**
      * POC: Receives gravity callback invocations.
-     *
+     */
     private static class BridgeGravityListener implements GravityDataListener
     {
-         *
+        /**
          * Called if gravity event is received.
          *
          * @param   v           to be determined
-         *
+         */
         @Override
         public void onGravityDataResult(float v)
         {
             BridgeLog.apievent("SanbotSDK", "GravityDataListener", "onGravityDataResult", v);
         }
-    }*/
+    }
 
-    /*
+    /**
      * POC: Receives obstacle callback invocations.
-     *
+     */
     private static class BridgeSystemObstacleListener implements ObstacleStatusListener
     {
-
-         *
+        /**
          * Called if obstacle status changes.
          *
          * @param   i1          to be determined
          * @param   i2          to be determined
-         *
+         */
         @Override
         public void onObstacleStatus(int i1, int i2)
         {
             BridgeLog.apievent("SanbotSDK", "ObstacleStatusListener", "onObstacleStatus", i1, i2);
         }
-    }*/
+    }
 
-    /*
+    /**
      * POC: Receives wheel obstacle callback invocations.
-     *
+     */
     private static class BridgeWheelObstacleListener implements WheelObstacleStatusListener
     {
-
-         *
+        /**
          * Called if wheel obstacle status changes.
          *
          * @param   i1          to be determined
          * @param   i2          to be determined
-         *
+         */
         @Override
         public void onWheelObstacleStatus(int i1, int i2)
         {
             BridgeLog.apievent("SanbotSDK", "WheelObstacleStatusListener", "onWheelObstacleStatus", i1, i2);
         }
-    }*/
+    }
 
-    /*
+    /**
      * POC: Receives key status callback invocations.
-     *
+     */
     private static class BridgeKeyStatusListener implements KeyStatusListener
     {
-         *
+        /**
          * Called if key status changes.
          *
          * @param   code        key code
          * @param   status      key status
-         *
+         */
         @Override
         public void onKeyStatus(int code, String status)
         {
             BridgeLog.apievent("SanbotSDK", "KeyStatusListener", "onKeyStatus", code, status);
         }
-    }*/
+    }
 
     //endregion
 }

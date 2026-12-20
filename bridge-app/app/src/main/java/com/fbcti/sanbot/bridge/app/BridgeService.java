@@ -25,9 +25,9 @@ import com.fbcti.sanbot.bridge.config.BridgeConfig;
 import com.fbcti.sanbot.bridge.robot.BridgeResult;
 import com.fbcti.sanbot.bridge.robot.DataResult;
 import com.fbcti.sanbot.bridge.robot.camera.AndroidCameraManager;
-import com.fbcti.sanbot.bridge.robot.mapping.SanbotMappings;
 import com.fbcti.sanbot.bridge.robot.camera.OrbbecCameraManager;
 import com.fbcti.sanbot.bridge.robot.camera.SanbotCameraManager;
+import com.fbcti.sanbot.bridge.robot.mapping.SanbotMappings;
 import com.fbcti.sanbot.bridge.robot.media.AudioCapture;
 import com.fbcti.sanbot.bridge.robot.media.AudioFormat;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidCameraUnit;
@@ -35,10 +35,9 @@ import com.fbcti.sanbot.bridge.robot.unit.AndroidSystemUnit;
 import com.fbcti.sanbot.bridge.robot.unit.AndroidTtsUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeAudioUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeCameraUnit;
-import com.fbcti.sanbot.bridge.robot.unit.ExternalModulesUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeTtsUnit;
 import com.fbcti.sanbot.bridge.robot.unit.BridgeUnit;
-import com.fbcti.sanbot.bridge.robot.unit.SanbotVideoUnit;
+import com.fbcti.sanbot.bridge.robot.unit.ExternalModulesUnit;
 import com.fbcti.sanbot.bridge.robot.unit.OrbbecCameraUnit;
 import com.fbcti.sanbot.bridge.robot.unit.SanbotAsrUnit;
 import com.fbcti.sanbot.bridge.robot.unit.SanbotCameraUnit;
@@ -47,6 +46,7 @@ import com.fbcti.sanbot.bridge.robot.unit.SanbotLedUnit;
 import com.fbcti.sanbot.bridge.robot.unit.SanbotMotionUnit;
 import com.fbcti.sanbot.bridge.robot.unit.SanbotSensorUnit;
 import com.fbcti.sanbot.bridge.robot.unit.SanbotTtsUnit;
+import com.fbcti.sanbot.bridge.robot.unit.SanbotVideoUnit;
 import com.fbcti.sanbot.bridge.robot.unit.SanbotZigbeeUnit;
 import com.fbcti.sanbot.bridge.transport.BridgeEvent;
 import com.fbcti.sanbot.bridge.transport.BridgeProtocol;
@@ -62,7 +62,6 @@ import com.fbcti.sanbot.bridge.util.BridgeLog;
 import com.fbcti.sanbot.bridge.util.JsonUtils;
 import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.fbcti.sanbot.bridge.util.StringUtils;
-import com.fbcti.sanbot.bridge.util.ValueUtils;
 import com.google.gson.JsonObject;
 import com.sanbot.opensdk.base.BindBaseService;
 import com.sanbot.opensdk.beans.FuncConstant;
@@ -102,11 +101,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * visible, and owns the traffic log.
  *
  * @version     1.1.001
- * @date        11 Dec 2026
+ * @date        17 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - added methods to return bridge status, address, number of clients and audio mode (1.1.002)
  * - code refactor (1.1.001)
  * - check if speech recognition is enabled before executing speech commands (1.0.008)
  * - OpenAPI data request is now handled d9rectly by RestTransport class (1.0.007)
@@ -736,8 +736,6 @@ public class BridgeService extends BindBaseService
      * engine to go to sleep, the request is forwarded to the BridgeSpeechHost instance.
      *
      * @return  DataResult instance containing operation result
-     *
-     * @todo    06/09/2026 - Add request chain to BridgeRequestHandler
      */
     synchronized DataResult speechDoSleep()
     {
@@ -1171,34 +1169,71 @@ public class BridgeService extends BindBaseService
     }
 
     /**
-     * Returns the current bridge status.
+     * Returns the status string resource for the main activity.
      *
-     * This method returns a string that specifies if the bridge service is active or inactive, and
-     * if active specifies the IP address and port that accepts client connections.
-     *
-     * @param   context     current Android context
-     *
-     * @return  string representing bridge status
+     * @return  integer specifying bridge status
      */
-    @NonNull
-    String getBridgeStatus(Context context)
+    synchronized int getBridgeStatus()
     {
-        // If the HTTP server is not listening the service is not active,
-        boolean listening = ((httpServer != null) && (httpServer.isListening()));
-        if (listening == false) return context.getString(R.string.bridge_not_active);
+        String status = bridgeStatus;
+        if ("restarting".equals(status)) return R.string.bridge_dashboard_restarting;
+        if ((httpServer != null) && httpServer.isListening()) return R.string.bridge_dashboard_running;
 
-        // Get IP address. If the last known IP address is not specified, get the local address.
-        String ipAddress = bridgeIpAddress;
-        if ((StringUtils.isBlank(ipAddress)) || ("0.0.0.0".equals(ipAddress))) ipAddress = getLocalIpAddress();
-
-        // Format status string.
-        return context.getString(R.string.bridge_listening_at, ipAddress, config.getHttpPort());
+        switch (status)
+        {
+            case "starting":
+            case "ready":
+                return R.string.bridge_dashboard_starting;
+            case "failed":
+                return R.string.bridge_dashboard_listener_failed;
+            default:
+                return R.string.bridge_dashboard_stopped;
+        }
     }
 
     /**
-     * Returns the recent in-memory traffic log for the activity status panel.
+     * Returns the current bridge host and port when available.
      *
-     * @return  string containing newline-separated log entries, newest first.
+     * @return  string specifying bridge host and port, or @c null if host is not available
+     */
+    @Nullable
+    String getDashboardAddress()
+    {
+        int port;
+        synchronized (this)
+        {
+            if ((httpServer == null) || (httpServer.isListening() == false)) return null;
+            port = httpServer.getServerPort();
+        }
+
+        String ipAddress = getWifiIpAddress();
+        return (ipAddress != null) ? (ipAddress + ":" + port) : null;
+    }
+
+    /**
+     * Returns the number of open control WebSocket sessions.
+     *
+     * @return   integer specifying number of open WebSocket sessions
+     */
+    int getConnectedControlClientCount()
+    {
+        return webSocketTransport.getConnectedControlSessionCount();
+    }
+
+    /**
+     * Returns the current bridge audio mode.
+     *
+     * @return  AudioMode instance representing audio mode
+     */
+    synchronized AudioMode getAudioMode()
+    {
+        return audioMode;
+    }
+
+    /**
+     * Returns the recent in-memory traffic log for the diagnostics activity.
+     *
+     * @return  string containing newline-separated log entries, oldest first.
      */
     @NonNull
     String getTrafficLog()
@@ -2107,7 +2142,7 @@ public class BridgeService extends BindBaseService
      */
     private final class ConnectivityEventListener extends BroadcastReceiver
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
         
@@ -2141,7 +2176,7 @@ public class BridgeService extends BindBaseService
      */
     private final class HomeAlarmEventListener implements IDarlingListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
         
@@ -2175,7 +2210,7 @@ public class BridgeService extends BindBaseService
      */
     private static final class DisabledHomeAlarmEventListener implements IDarlingListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
         
@@ -2204,7 +2239,7 @@ public class BridgeService extends BindBaseService
      */
     private final class HttpServerHost implements HttpServer.Host
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2278,7 +2313,7 @@ public class BridgeService extends BindBaseService
      */
     private final class AndroidScreenHost implements AndroidSystemUnit.ScreenHost
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2324,7 +2359,7 @@ public class BridgeService extends BindBaseService
      */
     private final class ServiceHost implements BridgeServiceHost
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2389,7 +2424,7 @@ public class BridgeService extends BindBaseService
      */
     private final class RestTransportHost implements BridgeTransport.Host
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2535,7 +2570,7 @@ public class BridgeService extends BindBaseService
      */
     private final class WebSocketTransportHost implements BridgeTransport.Host
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2659,7 +2694,7 @@ public class BridgeService extends BindBaseService
         OUT,                    ///< The robot speaks or plays audio.
         INOUT;                  ///< The robot both listens for and speaks or plays audio.
 
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -2716,11 +2751,7 @@ public class BridgeService extends BindBaseService
         if ("queryPIRStatus".equals(func)) return DataResult.fromOperationResult(hardwareManager.queryPirStatus(1));
         if ("queryGravityData".equals(func)) return DataResult.fromOperationResult(hardwareManager.queryGravityData());
         if ("queryBatteryStatus".equals(func)) return DataResult.fromOperationResult(hardwareManager.queryBatteryStatus());
-        if ("zigbee".equals(func))
-        {
-            Integer i = ValueUtils.toInteger((params.isEmpty() == false) ? params.get(0) : "0");
-            return getSanbotZigbeeUnit().test((i != null) ? i : 0);
-        }
+        if ("zigbee".equals(func)) return getSanbotZigbeeUnit().test(params);
         return DataResult.failure("unknown test function");
     }
 

@@ -17,14 +17,16 @@ import com.fbcti.sanbot.bridge.util.MapUtils;
 import com.google.gson.JsonObject;
 import com.sanbot.opensdk.function.unit.ZigbeeManager;
 
+import java.util.List;
+
 /**
  * Manages Sanbot SDK Zigbee operations.
  *
  * This class extends the abstract BridgeCameraUnit class to provide access to the Sanbot Zigbee
  * controller.
  *
- * @version     1.1.001
- * @date        10 Dec 2026
+ * @version     1.1.002
+ * @date        18 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.003
@@ -57,7 +59,7 @@ public class SanbotZigbeeUnit extends BridgeUnit
     public SanbotZigbeeUnit(@NonNull BridgeConfig config, BridgeServiceHost serviceHost)
     {
         super(serviceHost);
-        config.setEnableZigbee(false);
+        config.setEnableZigbee(true);
         enabled = config.getEnableZigbee();
     }
 
@@ -73,27 +75,33 @@ public class SanbotZigbeeUnit extends BridgeUnit
     /**
      * For test purposes only.
      *
+     * @param   params
+     *
      * @return  DataResult instance specifying operation result
      */
     @NonNull
-    public DataResult test(int testcase)
+    public DataResult test(List<String> params)
     {
         if (unitStatus == UnitStatus.DISABLED) return DataResult.failure(BridgeResult.Code.NOT_AVAILABLE, "Zigbee unit");
 
         if (zigbeeManager == null) return DataResult.failure(BridgeResult.Code.NOT_AVAILABLE, "ZigbeeManager");
 
-        switch (testcase)
+        String s = (params.isEmpty() == false) ? params.get(0) : null;
+        if (s == null) return DataResult.failure("no test case specified");
+        switch (s)
         {
-            case 0:
+            case "allowjoin":
                 return DataResult.fromOperationResult(zigbeeManager.setAllowJoinTime(600));
-            case 1:
+            case "setwhitelist":
                 return DataResult.fromOperationResult(zigbeeManager.getWhiteList());
-            case 2:
+            case "addwhitelist":
                 JsonObject json = new JsonObject();
-                json.addProperty("macaddr", "00178801080ae53c");
+                json.addProperty("macaddr", params.get(1));
                 return DataResult.fromOperationResult(zigbeeManager.addWhiteList(json.toString()));
+            case "sendcommand":
+                return DataResult.fromOperationResult(zigbeeManager.sendCommand(params.get(1)));
             default:
-                return DataResult.failure("invalid test case " + testcase);
+                return DataResult.failure("invalid test case " + s);
         }
     }
 
@@ -151,7 +159,7 @@ public class SanbotZigbeeUnit extends BridgeUnit
      */
     private final class BridgeZigbeeListener implements ZigbeeManager.ZigbeeListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 

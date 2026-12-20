@@ -27,6 +27,10 @@
         </activity>
         <activity android:name=".app.BridgeSettingsActivity" />
         <activity android:name=".app.BridgeModulesActivity" />
+        <activity
+            android:name=".app.BridgeDiagnosticsActivity"
+            android:exported="false"
+            android:label="@string/menu_diagnostics" />
         <service android:name=".app.BridgeService" android:exported="false" />
     </application>
 </manifest>

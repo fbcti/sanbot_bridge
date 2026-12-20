@@ -29,12 +29,13 @@ import java.util.Map;
  * This class extends the abstract BridgeTtsUnit class to provide access text-to-speech features
  * using the Sanbot @c SpeechManager API.
  *
- * @version     1.1.001
- * @date        10 Dec 2026
+ * @version     1.1.002
+ * @date        17 Dec 2026
  * @author      Ferry Blaazer
  * @copyright   2026 FBCTI
  * @since       1.0.001
  * @changelog
+ * - added status field to speech progress event (1.1.002)
  * - code refactor (1.1.001)
  * - minor comment updates (1.0.003)
  */
@@ -335,7 +336,7 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
      */
     private final class BridgeSpeakListener implements SpeakListener
     {
-        /*******************************************************************************************
+        /* *****************************************************************************************
          * PUBLIC METHODS
          ******************************************************************************************/
 
@@ -350,7 +351,10 @@ public final class SanbotTtsUnit extends BridgeTtsUnit
         public void onSpeakStatus(@NonNull SpeakStatus speakStatus)
         {
             BridgeLog.apievent("SanbotSDK", "SpeakListener", "onSpeakStatus", speakStatus.getEngine(), speakStatus.getProgress());
-            publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap("id", speakStatus.getId(), "engine", speakStatus.getEngine(), "progress", speakStatus.getProgress()));
+            int progress = Math.round(speakStatus.getProgress());
+            String status = (progress != 100) ? "speaking" : "done";
+            publishEvent(BridgeProtocol.MODULE_SPEECH, BridgeProtocol.EVENT_SPEAK, MapUtils.createMap(
+                "id", speakStatus.getId(), "engine", speakStatus.getEngine(), "status", status, "progress", progress));
         }
     }
 
