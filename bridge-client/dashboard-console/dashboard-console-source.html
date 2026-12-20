@@ -39,11 +39,6 @@
             });
         })();
     </script>
-    <script>
-        // Edit these values when the robot address or bridge API key changes.
-        const SANBOT_BRIDGE_IP_ADDRESS = '10.30.12.134';
-        const SANBOT_BRIDGE_API_KEY = 'sanbot-bridge';
-    </script>
     <style>
         :root {
             color-scheme: light;
@@ -214,6 +209,12 @@
             gap: 8px;
         }
 
+        .bridge-address {
+            display: grid;
+            gap: 6px;
+            margin-bottom: 12px;
+        }
+
         input[type="text"] {
             width: 100%;
             min-height: 38px;
@@ -221,6 +222,8 @@
             border-radius: 6px;
             padding: 8px 10px;
             font: inherit;
+            background: var(--control);
+            color: var(--ink);
         }
 
         .log {
@@ -314,6 +317,11 @@
     </nav>
     <h1 id="pageTitle">Robot Demo</h1>
 
+    <div class="bridge-address">
+        <label for="bridgeAddress">Bridge address (host:port)</label>
+        <input id="bridgeAddress" type="text" inputmode="url" autocomplete="off" spellcheck="false">
+    </div>
+
     <table aria-label="Robot demo commands">
         <tbody>
         <tr>
@@ -355,8 +363,9 @@
 </div>
 
 <script>
-    const HARD_CODED_WEBSOCKET_URL = `ws://${SANBOT_BRIDGE_IP_ADDRESS}:8088/json`;
-    const HARD_CODED_API_KEY = SANBOT_BRIDGE_API_KEY;
+    const BRIDGE_ADDRESS_STORAGE_KEY = 'sanbot-dashboard-bridge-url';
+    const DEFAULT_BRIDGE_ADDRESS = '10.30.12.111:8088';
+    const API_KEY = 'sanbot-bridge';
     const BUTTONS_PER_ROW = 6;
 
     const defaultConfig = {
@@ -385,6 +394,7 @@
     const demoConfig = mergeConfig(defaultConfig, window.SANBOT_DEMO_CONFIG || {});
 
     const pageTitle = document.getElementById('pageTitle');
+    const bridgeAddressInput = document.getElementById('bridgeAddress');
     const connectionStatus = document.getElementById('connectionStatus');
     const configStatus = document.getElementById('configStatus');
     const commandRows = document.getElementById('commandRows');
@@ -397,6 +407,7 @@
     const trafficLog = document.getElementById('trafficLog');
 
     let socket = null;
+    let authorized = false;
     let requestNumber = 1;
     const pendingRequests = new Map();
 
@@ -481,32 +492,70 @@
     }
 
     function connectWebSocket() {
-        if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+        const hostAndPort = bridgeAddressInput.value.trim();
+        let address;
+        try {
+            if (!/^(?:\[[^\]]+\]|[^\s:/\\?#@]+):\d+$/.test(hostAndPort)) {
+                throw new Error('Invalid bridge address');
+            }
+            address = new URL(`ws://${hostAndPort}/json`);
+            if (address.port === '0') throw new Error('Invalid bridge port');
+        } catch (error) {
+            bridgeAddressInput.setCustomValidity('Enter a host and port, for example 10.30.12.111:8088.');
+            bridgeAddressInput.reportValidity();
+            return;
+        }
+
+        if (socket && socket.url === address.href && socket.readyState < WebSocket.CLOSING) {
             addLog('Socket already active.');
             return;
         }
 
-        socket = new WebSocket(HARD_CODED_WEBSOCKET_URL);
-        pendingRequests.clear();
-        setConnectionStatus('Connecting', null);
-        addLog(`CONNECT ${HARD_CODED_WEBSOCKET_URL}`);
+        let connection;
+        try {
+            connection = new WebSocket(address.href);
+        } catch (error) {
+            bridgeAddressInput.setCustomValidity(error.message);
+            bridgeAddressInput.reportValidity();
+            return;
+        }
 
-        socket.addEventListener('open', () => {
+        const previous = socket;
+        socket = connection;
+        if (previous && previous.readyState < WebSocket.CLOSING) previous.close();
+        authorized = false;
+        pendingRequests.clear();
+        bridgeAddressInput.value = hostAndPort;
+        try {
+            localStorage.setItem(BRIDGE_ADDRESS_STORAGE_KEY, hostAndPort);
+        } catch (error) {
+            // Local storage may be unavailable for local files.
+        }
+        setConnectionStatus('Connecting', null);
+        addLog(`CONNECT ${address.href}`);
+
+        connection.addEventListener('open', () => {
+            if (socket !== connection) return;
             setConnectionStatus('Connected', 'ok');
             addLog('CONNECTED');
         });
 
-        socket.addEventListener('message', (event) => {
+        connection.addEventListener('message', (event) => {
+            if (socket !== connection) return;
             handleIncomingMessage(event.data);
         });
 
-        socket.addEventListener('close', (event) => {
+        connection.addEventListener('close', (event) => {
+            if (socket !== connection) return;
+            authorized = false;
             pendingRequests.clear();
             setConnectionStatus('Disconnected', null);
             addLog(`CLOSED ${event.code}${event.reason ? ` ${event.reason}` : ''}`);
         });
 
-        socket.addEventListener('error', () => {
+        connection.addEventListener('error', () => {
+            if (socket !== connection) return;
+            authorized = false;
             pendingRequests.clear();
             setConnectionStatus('Socket error', 'error');
             addLog('ERROR WebSocket error');
@@ -526,6 +575,7 @@
             }
         });
         if (sent) {
+            authorized = false;
             setConnectionStatus('Authorizing', null);
         }
     }
@@ -544,7 +594,7 @@
 
         const context = {
             requestId: nextRequestId(),
-            apiKey: HARD_CODED_API_KEY,
+            apiKey: API_KEY,
             input: '',
             ...(contextOverrides || {})
         };
@@ -559,6 +609,12 @@
 
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
             addLog('ERROR Payload must resolve to a JSON object.');
+            return false;
+        }
+
+        if (!authorized && !(payload.type === 'command' && payload.module === 'bridge' && payload.action === 'authorize')) {
+            setConnectionStatus('Authorize first', 'error');
+            addLog('IGNORED Request requires authorization.');
             return false;
         }
 
@@ -640,7 +696,7 @@
         }
 
         if (pending && pending.module === 'bridge' && pending.action === 'authorize') {
-            const authorized = isSuccessResponse(payload);
+            authorized = isSuccessResponse(payload);
             const authorizationLevel = authorized ? extractAuthorizationLevel(payload) : null;
             setConnectionStatus(
                 authorized && authorizationLevel ? formatAuthorizationLevel(authorizationLevel) : authorized ? 'Authorized' : 'Unauthorized',
@@ -713,6 +769,23 @@
         logToggleButton.textContent = isHidden ? 'Hide Log' : 'Show Log';
     }
 
+    bridgeAddressInput.value = DEFAULT_BRIDGE_ADDRESS;
+    try {
+        const savedAddress = localStorage.getItem(BRIDGE_ADDRESS_STORAGE_KEY);
+        if (savedAddress && /^wss?:\/\//i.test(savedAddress)) {
+            const previousUrl = new URL(savedAddress);
+            const port = previousUrl.port || (previousUrl.protocol === 'wss:' ? '443' : '80');
+            bridgeAddressInput.value = `${previousUrl.hostname}:${port}`;
+        } else if (savedAddress) {
+            bridgeAddressInput.value = savedAddress;
+        }
+    } catch (error) {
+        // Local storage may be unavailable for local files.
+    }
+    bridgeAddressInput.addEventListener('input', () => bridgeAddressInput.setCustomValidity(''));
+    bridgeAddressInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') connectWebSocket();
+    });
     connectButton.addEventListener('click', connectWebSocket);
     authorizeButton.addEventListener('click', sendAuthorizePayload);
     logToggleButton.addEventListener('click', toggleTrafficLog);

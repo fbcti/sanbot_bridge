@@ -26,12 +26,12 @@ The request builder covers the available info, query, command, flow, and media r
 
 Open `bridge-client/dashboard-console.html` for a simplified, button-oriented robot demonstration. This is the compiled, standalone dashboard and can be opened directly or copied without its source files.
 
-Select **Connect**, then **Authorize**, before using the command buttons. **Show Log** displays WebSocket traffic, and the text field at the bottom sends a speech request. The editable page structure and connection settings are in `bridge-client/dashboard-console-source.html`. The title, labels, command buttons, and input action are defined in `bridge-client/dashboard-console-source.js`, which assigns its definitions to `window.SANBOT_DEMO_CONFIG`. Request templates may use `{{requestId}}`, `{{apiKey}}`, and `{{input}}`; the page replaces these placeholders before sending a request.
+Enter the **Bridge address** as `host:port`, then select **Connect** and **Authorize**. The default is `10.30.12.111:8088`. The dashboard uses the `/json` WebSocket endpoint and remembers the address when local storage is available. It ignores operations until authorization succeeds. **Show Log** displays WebSocket traffic, and the text field at the bottom sends a speech request. The editable page structure is in `bridge-client/dashboard-console-source.html`. The title, labels, command buttons, and input action are defined in `bridge-client/dashboard-console-source.js`, which assigns its definitions to `window.SANBOT_DEMO_CONFIG`. Request templates may use `{{requestId}}`, `{{apiKey}}`, and `{{input}}`; the page replaces these placeholders before sending a request.
 
 To create a single HTML file with the configuration embedded, run:
 
 ```powershell
-.\bridge-client\dashboard-console-compile.bat
+.\bridge-client\dashboard-console\dashboard-console-compile.bat
 ```
 
 The script validates the source files and generates the standalone `bridge-client/dashboard-console.html`. Re-run it after changing either `dashboard-console-source.html` or `dashboard-console-source.js`.

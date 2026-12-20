@@ -18,8 +18,8 @@ window.SANBOT_DEMO_CONFIG = {
                         module: 'head',
                         action: 'turn',
                         data: {
-                            direction: 'left',
-                            angle: 90
+                            mode: 'relative',
+                            angle: -30
                         }
                     }
                 },
@@ -31,8 +31,8 @@ window.SANBOT_DEMO_CONFIG = {
                         module: 'head',
                         action: 'turn',
                         data: {
-                            direction: 'right',
-                            angle: 90
+                            mode: 'relative',
+                            angle: 30
                         }
                     }
                 },
@@ -44,7 +44,7 @@ window.SANBOT_DEMO_CONFIG = {
                         module: 'head',
                         action: 'nod',
                         data: {
-                            direction: 'up',
+                            mode: 'relative',
                             angle: 15
                         }
                     }
@@ -57,8 +57,8 @@ window.SANBOT_DEMO_CONFIG = {
                         module: 'head',
                         action: 'nod',
                         data: {
-                            direction: 'down',
-                            angle: 15
+                            mode: 'relative',
+                            angle: -15
                         }
                     }
                 },

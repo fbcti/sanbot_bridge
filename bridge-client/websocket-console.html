@@ -918,7 +918,7 @@
                         <li>Movement commands use <code>data.direction</code> for values like <code>left</code> or <code>forward</code>. <code>head:turn</code> and <code>head:nod</code> instead require <code>data.mode</code> (<code>absolute</code> or <code>relative</code>) and an angle. Relative <code>head:turn</code> accepts either <code>-180..180</code> or <code>0..360</code>; values above 180 map to the equivalent negative angle.</li>
                         <li>Binary camera images and MJPEG streams are available only through the REST API.</li>
                         <li>Screen images use <code>command:screen:image</code> with a file name relative to <code>/sdcard/SanbotBridge/images</code>; omit <code>data.filename</code> to show the main bridge window.</li>
-                        <li>Audio playback uses <code>command:audio:play</code> with exactly one of <code>data.url</code> or <code>data.filename</code>; local audio files are relative to <code>/sdcard/SanbotBridge/audio</code>.</li>
+                        <li>Use <code>command:audio:play</code> with <code>data.url</code> or a <code>data.filename</code> relative to <code>/sdcard/SanbotBridge/audio</code>. Set <code>data.queue</code> to <code>true</code> to append, or leave it out to replace current and pending playback.</li>
                         <li>Audio capture starts with <code>command:audio:record</code> using <code>data.length</code> in seconds; recorded WAV data is retrieved through the REST API.</li>
                     </ul>
                 </div>

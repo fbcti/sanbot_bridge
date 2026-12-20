@@ -62,3 +62,4 @@ The protocol supports info, query, command, and media requests. WebSocket client
 3. Build and run either the robot or emulator flavor.
 4. Confirm that the bridge is reachable at `http://<robot-ip>:8088/status`.
 5. Open one of the files in `bridge-client` folder and configure the robot address and API key.
+
